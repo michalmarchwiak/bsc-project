@@ -37,7 +37,7 @@ Przy próbie miesięcznej oczekiwana liczba przekroczeń jest mała, więc moc t
 
 ## Wrażliwość (próba kalibracyjna, strategia ce_dep)
 
-CE zrealizowany [% rocznie] przy γ profilu; wartości średnie po 7 modelach zależności (kolumna base – parametry wyjściowe).
+CE zrealizowany [% rocznie] przy γ profilu; wartości średnie po 7 modelach zależności (kolumna base - parametry wyjściowe).
 
 | profil | base | lag0 | q10 | rhoS |
 |---|---:|---:|---:|---:|
