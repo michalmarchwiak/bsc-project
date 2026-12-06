@@ -149,6 +149,8 @@ def evaluate_forecasts(fc: pd.DataFrame, periods: pd.DataFrame, tails: pd.DataFr
     out = fc.merge(periods[["date", "sid", "end", "r_gross", "r_net", "rf"]], on=["date", "sid"], how="left")
     out["loss"] = -out["r_gross"]
     out["hit"] = (out["loss"] > out["var"]).where(out["loss"].notna())
+    out["hit_with_loss"] = (out["hit"].eq(True) & out["loss"].gt(0)).where(out["loss"].notna())
+    out["hit_with_profit"] = (out["hit"].eq(True) & out["loss"].lt(0)).where(out["loss"].notna())
     t = add_sid(tails)[["date", "sid", "tail"]]
     q = add_sid(quantiles)[["date", "sid", "quantiles"]]
     out = out.merge(t, on=["date", "sid"], how="left").merge(q, on=["date", "sid"], how="left")
