@@ -49,6 +49,20 @@ def ov_column(sf: SubfundData, w: pd.Series, gross: dict, positions: pd.DataFram
     return nav.scenario_returns(w.to_numpy(float), g * f, g, f, tks, positions, kappa)
 
 
+def portfolio_returns_with_overlay(res: TwoLevelResult, sfs: list[SubfundData], gross: dict,
+                                   positions: dict[str, pd.DataFrame], kappa: float) -> np.ndarray:
+    """Stopy scenariuszowe zapisanej alokacji, z finansowaniem i wypłatami opcji."""
+    by_name = {sf.name: sf for sf in sfs}
+    columns = []
+    for name in res.W.index:
+        if name.endswith(OV_SUFFIX):
+            base = name[:-len(OV_SUFFIX)]
+            columns.append(ov_column(by_name[base], res.w[base], gross, positions[base], kappa))
+        else:
+            columns.append(by_name[name].R @ res.w[name].to_numpy(float))
+    return np.column_stack(columns) @ res.W.to_numpy(float)
+
+
 def level2(R: np.ndarray, names: list[str], ub: np.ndarray, groups: list[tuple[int, int, float]], profile: Profile,
            strategy: str, alpha: float, opt: dict, measure: str, q: float, es_limit: float | None,
            kappa: float | None = None) -> tuple[np.ndarray, dict]:

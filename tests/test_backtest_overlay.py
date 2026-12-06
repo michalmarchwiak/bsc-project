@@ -117,5 +117,11 @@ def test_backtest_overlay_series_and_consolidation(run):
         assert g["weight"].sum() + B0 == pytest.approx(1.0, abs=1e-9)
     fc = out["forecasts"]
     assert fc.loc[fc["strategy"].str.endswith("_ov"), "es"].notna().all()
+    assert set(fc.loc[fc["strategy"].str.endswith("_ov"), "forecast_model"]) == {"empirical_daily_regime"}
+    completed = fc["loss"].notna()
+    assert fc.loc[completed, "hit_with_loss"].eq(
+        fc.loc[completed, "hit"].eq(True) & fc.loc[completed, "loss"].gt(0)).all()
+    assert fc.loc[completed, "hit_with_profit"].eq(
+        fc.loc[completed, "hit"].eq(True) & fc.loc[completed, "loss"].lt(0)).all()
     assert not out["periods_sf"]["series"].str.contains("_ov").any()
     assert (tmp / "tests.parquet").exists()

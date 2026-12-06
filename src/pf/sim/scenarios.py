@@ -171,10 +171,50 @@ def portfolio_stats(R: np.ndarray, portfolios: dict[str, np.ndarray], alpha: flo
     return pd.DataFrame(rows)
 
 
+def trailing_market_volatility(returns: pd.DataFrame) -> np.ndarray:
+    """Zmienność 21-sesyjna średniej stopy instrumentów z panelu dziennego."""
+    return returns.drop(columns="USDPLN", errors="ignore").mean(axis=1).rolling(21).std().to_numpy()
+
+
+def conditional_block_sampler(U: np.ndarray, market_shocks: np.ndarray, block_days: int,
+                              stress_quantile: float, *, volatility: np.ndarray | None = None):
+    """Losuj pierwszy blok po sesji z takim samym stanem stresu jak ostatnia sesja okna."""
+    if block_days < 2 or not 0 < stress_quantile < 1:
+        raise ValueError("Bootstrap wymaga bloku >= 2 sesji i kwantyla z przedziału (0, 1).")
+    starts = np.arange(1, len(U) - block_days + 1)
+    if not len(starts):
+        raise ValueError("Za mało obserwacji na pełny blok i poprzedzającą go sesję.")
+    threshold = np.quantile(market_shocks, stress_quantile)
+    stressed = market_shocks <= threshold
+    first_starts = starts[stressed[starts - 1] == stressed[-1]]
+    if not len(first_starts):
+        first_starts = starts
+    high_starts = np.empty(0, dtype=int)
+    if volatility is not None and np.isfinite(volatility[-1]):
+        high_threshold = np.nanquantile(volatility, 0.80)
+        if volatility[-1] >= high_threshold:
+            high_starts = starts[volatility[starts - 1] >= high_threshold]
+    offsets = np.arange(block_days)
+
+    def sample(n: int, horizon: int, rng: np.random.Generator) -> np.ndarray:
+        n_blocks = (horizon + block_days - 1) // block_days
+        indices = rng.choice(starts, size=(n, n_blocks))
+        indices[:, 0] = rng.choice(first_starts, size=n)
+        if len(high_starts) and n_blocks > 1:
+            shape = (n, n_blocks - 1)
+            use_high = rng.random(shape) < 0.5
+            high_indices = rng.choice(high_starts, size=shape)
+            indices[:, 1:] = np.where(use_high, high_indices, indices[:, 1:])
+        rows = (indices[:, :, None] + offsets).reshape(n, -1)[:, :horizon]
+        return U[rows]
+
+    return sample
+
+
 def simulate_adaptive(margins: list[MarginFit], dep_model, horizon: int, portfolios: dict[str, np.ndarray],
                       scfg: dict, alpha: float, w_rng: np.random.Generator, model_rng: np.random.Generator,
                       skip: int = 0, rel_se: float | None = None, extra_skips: tuple[int, ...] = (),
-                      eps_cap: float | None = 2.0) -> ScenarioSet:
+                      eps_cap: float | None = 2.0, block_sampler=None) -> ScenarioSet:
     """Scenariusze w partiach do osiągnięcia max_k SE/|ES| ≤ ε (lub n_max); ``dep_model`` – DependenceModel."""
     t0 = time.time()
     eps = float(rel_se if rel_se is not None else scfg["rel_se"])
@@ -187,9 +227,12 @@ def simulate_adaptive(margins: list[MarginFit], dep_model, horizon: int, portfol
     while N < n_max:
         b = min(B, n_max - N)
         W = w_rng.random((b * H, d_s))
-        U = dep_model.simulate(b * H, model_rng, W=W).reshape(b, H, d_s)
+        if block_sampler is None:
+            U = dep_model.simulate(b * H, model_rng, W=W).reshape(b, H, d_s)
+        else:
+            U = block_sampler(b, H, model_rng)
         U = full_uniforms(U, margins, getattr(dep_model, "names", None))
-        daily = simulate_daily(margins, U, eps_cap)
+        daily = simulate_daily(margins, U, eps_cap, discrete_uniforms=block_sampler is not None)
         blocks.append(np.expm1(daily[:, skip:skip + horizon, :].sum(axis=1)))
         for k in extra:
             alt_blocks[k].append(np.expm1(daily[:, k:k + horizon, :].sum(axis=1)))

@@ -145,3 +145,43 @@ def test_engine_model_step_with_cache(tmp_path):
     r4 = r.copy()
     r4.iloc[100, 0] += 0.01
     assert not engine.fit_margins_step(t, r4, cfg, jobs=1, cache_dir=tmp_path).cached["margins"]
+
+
+def test_conditional_blocks_follow_historical_stress_sessions():
+    from pf.sim.scenarios import conditional_block_sampler
+
+    day = np.arange(10)
+    U = np.column_stack(((day + 1) / 11, (10 - day) / 11))
+    shocks = np.array([0, -5, -2, 0, 0, -4, 1, 0, 0, -6])
+    sampler = conditional_block_sampler(U, shocks, block_days=2, stress_quantile=0.25)
+
+    paths = sampler(100, 3, np.random.default_rng(42))
+    assert paths.shape == (100, 3, 2)
+    assert set(paths[:, 0, 0]) == {U[2, 0], U[6, 0]}
+    np.testing.assert_allclose(paths[:, 1, 0] - paths[:, 0, 0], 1 / 11)
+    np.testing.assert_allclose(paths.sum(axis=2), 1)
+
+
+def test_conditional_blocks_in_engine_only_use_past_data(tmp_path):
+    cfg = config.load("models")
+    cfg["rebalance"].update(window_days=350, min_obs=300)
+    bcfg = config.load("backtest")
+    bcfg["scenarios"].update(batch=20, n_min=20, n_max=20)
+    subfunds = {"SF1": {"tickers": list(synthetic_returns().columns)}}
+    returns = synthetic_returns()
+    t = returns.index[380]
+
+    dm = engine.fit_margins_step(t, returns, cfg, cache_dir=tmp_path, keep_daily=True)
+    engine.fit_models_step(dm, cfg, ["empirical"])
+    bcfg["scenarios"]["conditional_blocks"]["enabled"] = False
+    baseline = engine.simulate_model(dm, "empirical", cfg, bcfg, subfunds).R
+    bcfg["scenarios"]["conditional_blocks"]["enabled"] = True
+    conditional = engine.simulate_model(dm, "empirical", cfg, bcfg, subfunds).R
+    assert not np.allclose(baseline, conditional)
+
+    returns.loc[t:] *= 10
+    cached = engine.fit_margins_step(t, returns, cfg, cache_dir=tmp_path, keep_daily=True)
+    engine.fit_models_step(cached, cfg, ["empirical"])
+    assert cached.cached["margins"]
+    assert cached.daily_panel.index.max() < t
+    np.testing.assert_array_equal(engine.simulate_model(cached, "empirical", cfg, bcfg, subfunds).R, conditional)

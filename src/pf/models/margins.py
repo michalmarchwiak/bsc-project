@@ -237,7 +237,8 @@ def skewt_cdf(z: np.ndarray, eta: float, lam: float) -> np.ndarray:
 SIM_EPS_CAP = 2.0   # domyślne k w |ε| ≤ k·max_t|ε̂_t| (config/models.yaml: margins.sim_eps_cap)
 
 
-def simulate_daily(fits: list[MarginFit], U: np.ndarray, eps_cap: float | None = SIM_EPS_CAP) -> np.ndarray:
+def simulate_daily(fits: list[MarginFit], U: np.ndarray, eps_cap: float | None = SIM_EPS_CAP,
+                   *, discrete_uniforms: bool = False) -> np.ndarray:
     """Dzienne log-stopy (S, H, d) w jednostkach pierwotnych dla wartości kopuły ``U`` (S, H, d).
 
     Innowacje z_h = F_skewt⁻¹(U_h), rekursja AR(1)–GJR-GARCH(1,1) startująca ze stanu na koniec próby.
@@ -255,7 +256,13 @@ def simulate_daily(fits: list[MarginFit], U: np.ndarray, eps_cap: float | None =
     Z = np.zeros_like(U)
     for j, f in enumerate(fits):
         if not f.deterministic:
-            Z[:, :, j] = skewt_ppf(U[:, :, j].ravel(), f.eta, f.lam).reshape(S, H)
+            u = U[:, :, j].ravel()
+            if discrete_uniforms:
+                ranks, inverse = np.unique(u, return_inverse=True)
+                z = skewt_ppf(ranks, f.eta, f.lam)[inverse]
+            else:
+                z = skewt_ppf(u, f.eta, f.lam)
+            Z[:, :, j] = z.reshape(S, H)
     sigma2 = np.tile(np.array([f.next_sigma2() for f in fits]), (S, 1))
     r_prev = np.tile(par["last_r"], (S, 1))
     cap = None
