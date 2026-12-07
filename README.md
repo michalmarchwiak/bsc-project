@@ -12,6 +12,8 @@ Pakiet `pf` (`src/pf`) obejmuje:
   dla obligacji oszczędnościowych (stopa znana ex ante);
 - 7 modeli zależności: R-, C- i D-vine, kopuły Gaussa, t, niezależności i empiryczną;
 - miesięczne scenariusze stóp zwrotu z adaptacyjną liczbą symulacji;
+- prognozy VaR/ES z osobnego generatora: bootstrap blokowy dziennych reszt warunkowany stanem stresu
+  i reżimem zmienności;
 - dwupoziomową optymalizację składu według ekwiwalentu pewności CRRA z karą za zależność w dolnym
   ogonie, dla 5 profili inwestora;
 - backtest kroczący 2008–2026 z próbą hold-out;
@@ -71,10 +73,24 @@ Strategia główna R-vine × `ce_dep`: 2,53 / 3,85 / 3,30 / 3,48 / 10,92 w hold-
 - **Modele zależności:** R-vine ma najniższe BIC, wygrywa test Vuonga w każdym oknie kalibracji i jako jedyny
   należy do MCS według log-score poza próbą w obu próbach. Lepsze dopasowanie nie daje lepszych portfeli:
   najlepszą średnią rangę CE ma C-vine, a w hold-out najlepsze szeregi modelowe dają kopuły Gaussa i t.
-- **Prognozy ryzyka:** prognozy VaR/ES 97,5% niedoszacowują ryzyka. W kalibracji jest średnio 14,7 przekroczenia
-  wobec 3,9 oczekiwanych (26% w 2008 r., dalsze skupienia w 2015 i 2018 r.), w hold-out 6,1 wobec 1,7
-  (55% w 2022 r.). Test Kupca nie odrzuca dla 42% szeregów w kalibracji i 61% w hold-out. Moc testów przy
-  danych miesięcznych jest niska.
+- **Prognozy ryzyka:** prognozy VaR/ES 97,5% ze scenariuszy alokacyjnych niedoszacowują ryzyka. W kalibracji jest
+  średnio 14,7 przekroczenia wobec 3,9 oczekiwanych (26% w 2008 r., dalsze skupienia w 2015 i 2018 r.), w hold-out
+  6,1 wobec 1,7 (55% w 2022 r.). Test Kupca nie odrzuca dla 42% szeregów w kalibracji i 61% w hold-out. Moc testów
+  przy danych miesięcznych jest niska.
+- **Nowa metoda prognoz ryzyka** (domyślna, `risk_forecast` w `config/backtest.yaml`): przeliczenie na zapisanych
+  wagach przebiegu `7d0ff370e76f` (1000 scenariuszy na datę, szeregi modelowe) daje odsetek przekroczeń VaR:
+
+  | próba | scenariusze alokacyjne | bloki | bloki + reżim | Kupiec (bloki + reżim) |
+  |---|---:|---:|---:|---:|
+  | kalibracja | 9,27% | 4,63% | 4,61% | 90% |
+  | hold-out | 8,86% | 3,69% | 2,74% | 97% |
+
+  Nominalnie 2,5%. Strata kwantylowa i FZ0 wskazują bloki w obu próbach. W kalibracji odsetek pozostaje
+  blisko dwukrotnie wyższy od nominalnego (2008 r.: 16,7%, 2015 r.: 14,5%). Reżim zmienności zmienia wynik tylko
+  w hold-out, w całości w 2022 r., i przyjęto go po wglądzie w hold-out. 26% przekroczeń w kalibracji
+  i 43% w hold-out to `min_es_ov` z ujemnym VaR i dodatnią stopą. Tabele:
+  [`risk-replay-calibration-1000/summary.csv`](artifacts/reports/risk-replay-calibration-1000/summary.csv),
+  [`risk-replay-holdout-1000/summary.csv`](artifacts/reports/risk-replay-holdout-1000/summary.csv).
 
 Pełne tabele: [`backtest_summary.md`](artifacts/reports/backtest_summary.md),
 [`ranking_holdout.md`](artifacts/reports/ranking_holdout.md),
@@ -165,7 +181,16 @@ TOS od 2022-09; DOS do 2023-01, TOZ do 2024-05).
    wag. Koszt: 0,1% wartości transakcji oraz, przy sprzedaży obligacji SF10, opłata za wcześniejszy
    wykup. Analizę wrażliwości (opóźnienie 0, q = 0,10, ρ_S, siatka κ) liczono tylko na kalibracji.
    Parametry zamrożono przed hold-out.
-6. **Ocena.** Testy Kupca, Christoffersena, Acerbiego–Szekely (Z₂) i Du–Escanciano. MC ex post: FHS,
+6. **Prognozy VaR/ES.** Scenariusze z kroku 3 służą tylko do wyboru wag. Prognozy ryzyka wszystkich
+   portfeli (strategie każdego modelu, `ew`, `mv_hist`, warianty `_ov` z wypłatami opcji) liczy jeden
+   generator: N = 10 000 ścieżek z bloków 5 kolejnych wierszy dziennego panelu pseudo-obserwacji,
+   przepuszczonych przez kwantyl skośnego t i rekursję GARCH. Pierwszy blok zaczyna się po sesji o tym
+   samym stanie stresu co ostatnia sesja okna (stres: średnia standaryzowanych reszt w dolnym kwantylu 20%).
+   Gdy 21-sesyjna zmienność średniej stopy jest w górnym kwintylu okna, każdy kolejny blok z
+   prawdopodobieństwem 1/2 zaczyna się po sesji o wysokiej zmienności. Kolumna `forecast_model` ma
+   wartość `empirical_daily_regime`. Różnice trafności VaR między modelami zależności wynikają więc tylko
+   ze składu portfeli.
+7. **Ocena.** Testy Kupca, Christoffersena, Acerbiego–Szekely (Z₂) i Du–Escanciano. MC ex post: FHS,
    bootstrap stacjonarny i wielowymiarowe MC. Ranking: CE, Sharpe z SE Lo, Sortino, Calmar, Omega,
    STARR, MCS i test Ledoita–Wolfa różnicy Sharpe'a.
 
@@ -238,6 +263,13 @@ python -m pipelines.ranking
 ```
 
 Pojedyncze daty: `python -m pipelines.backtest --dates 2008-10-01 --no-consolidate`.
+
+Porównanie metod prognoz VaR/ES na zapisanych wagach (bez ponownej alokacji; domyślnie przebieg `7d0ff370e76f`,
+wynik w `risk-replay/forecasts.csv` i `summary.csv`):
+
+```bash
+python -m pipelines.replay_option_risk --sample holdout --scenarios 1000 --output artifacts/reports/risk-replay-holdout-1000
+```
 Przebieg na pierwotnej liście spółek: poprzedź każde polecenie z kroków 2–6 zmienną `PF_UNIVERSE=fixed`
 (osobny `run_id`). Panel dzienny: `dependence.aggregation.days: 1` w `config/models.yaml`.
 
@@ -252,10 +284,11 @@ wyniki w `artifacts/rebalance/`) pozostaje bez zmian.
 | `artifacts/reports/ranking_{calibration,holdout}.md` | ranking strategii per profil (CE, Sharpe, MCS, p-wartości testów) |
 | `artifacts/reports/dependence_models.md` | ranking modeli zależności (AIC/BIC, Vuong, log-score, testy) |
 | `artifacts/reports/es_mc.md` | VaR/ES ex post (FHS, bootstrap, MC wielowymiarowe) vs ex ante i historyczne |
+| `artifacts/reports/risk-replay-{calibration,holdout}-1000/` | prognozy VaR/ES trzech metod na zapisanych wagach i podsumowanie (przekroczenia, strata kwantylowa, FZ0) |
 | `artifacts/reports/weights/` | wagi tickerów strategii głównej w czasie (CSV, opis w README) |
 | `artifacts/backtest/<run_id>/periods.parquet` | miesięczne stopy brutto/netto, koszty, obrót, r_f każdego szeregu |
 | `artifacts/backtest/<run_id>/weights_tickers.parquet` | wagi tickerów, SF i look-through wszystkich 230 szeregów bazowych |
-| `artifacts/backtest/<run_id>/forecasts.parquet` | prognozy ex ante (VaR, ES, E[R], CE) z realizacją i PIT |
+| `artifacts/backtest/<run_id>/forecasts.parquet` | prognozy ex ante (VaR, ES, E[R], CE) z realizacją i PIT; `hit_with_loss` / `hit_with_profit` – przekroczenia przy stracie / dodatniej stopie |
 | `artifacts/backtest/<run_id>/tests.parquet` | testy Kupca, Christoffersena, Z₂, Du–Escanciano |
 | `artifacts/backtest/<run_id>/universe.parquet` | skład uniwersum `pit` w każdej dacie (ranking obrotów, wybór spółek) |
 | `figures/backtest/` | majątek i obsunięcia, skład W w czasie, krocząca Sharpe, ES vs straty |
@@ -287,6 +320,10 @@ Benchmarki mają model `-`. Benchmarki rynkowe `idx_spx` i `idx_wig20` nie mają
 - **Winsoryzacja innowacji.** Symulowane innowacje są ograniczone do 2·max|ε̂| z okna, co zapobiega
   eksplozji rekursji GARCH przy rozkładach z η < 4.
 - **Krótki hold-out.** 69 miesięcy i niska moc testów miesięcznych utrudniają rozstrzygnięcia.
+- **Prognozy ryzyka.** Wariant z reżimem zmienności wybrano po wglądzie w hold-out; w kalibracji nie różni się
+  od bloków bez reżimu. Próg 0,80 i prawdopodobieństwo 1/2 są stałymi w kodzie (`pf.sim.scenarios`), a nie
+  parametrami konfiguracji. Przy ujemnym VaR (np. `min_es_ov`) przekroczenie może oznaczać dodatnią stopę.
+  Kolumny `exp_return` i `ce_exante` w `forecasts.parquet` pochodzą z generatora prognoz, nie z modelu alokacji.
 - **Limity koncentracji.** W P4–P5 limit `w_max` nie wiąże. Wagę SF ogranicza iloraz c_LT / maxᵢ w_{k,i},
   więc profile agresywne trzymają 2–3 sub-fundusze, głównie SF1 i SF2. W P1–P3 `w_max` (0,20–0,25) wiąże
   z założenia. Wartości te wskazał przybliżony wariant kontrfaktyczny na przebiegu `3ababedef5d8`, w którym
