@@ -1,6 +1,7 @@
 """Etap 4: testy VaR/ES na ciągach o znanych własnościach, realizacja stóp, miary, test dymny backtestu."""
 
 import time
+from copy import deepcopy
 
 import numpy as np
 import pandas as pd
@@ -129,7 +130,8 @@ def smoke_configs():
     cfg = config.load("models")
     cfg = {**cfg, "rebalance": {**cfg["rebalance"], "window_days": 250, "min_obs": 200},
            "dependence": {**cfg["dependence"], "models": ["rvine", "gauss"]}}
-    bcfg = config.load("backtest")
+    bcfg = deepcopy(config.load("backtest"))
+    bcfg["risk_forecast"]["n_scenarios"] = 900
     bcfg = {**bcfg, "calibration": ["2019-01-01", "2020-01-31"], "holdout": ["2020-02-01", "2020-12-31"],
             "grid": {**bcfg["grid"], "models": ["rvine", "gauss"]},
             "scenarios": {"batch": 300, "n_min": 600, "n_max": 900, "rel_se": 0.05, "rel_se_last": 0.05},
@@ -189,3 +191,25 @@ def test_no_look_ahead(tmp_path):
     wa = pd.read_parquet(tmp_path / "a" / "dates" / tag / "weights.parquet")
     wb = pd.read_parquet(tmp_path / "b" / "dates" / tag / "weights.parquet")
     pd.testing.assert_frame_equal(wa, wb)
+
+
+def test_daily_risk_forecast_preserves_allocation(tmp_path):
+    cfg, bcfg, pcfg, sf = smoke_configs()
+    bcfg["grid"].update(models=["gauss"], profiles=["P3"], strategies=["ce"], benchmarks=["ew"])
+    bcfg["sensitivity"]["enabled"] = False
+    bcfg["forecast_model"] = "gauss"
+    r = synthetic_panel()
+    t = bt.all_dates(r, cfg, bcfg, sf)[0]
+    outputs = {}
+    for enabled in (False, True):
+        bcfg["risk_forecast"] = {"enabled": enabled, "conditional_blocks": False}
+        run_dir = tmp_path / str(enabled)
+        engine.run_date(t, None, r, cfg, bcfg, pcfg, sf, run_dir, tmp_path / "cache")
+        outputs[enabled] = run_dir / "dates" / t.strftime("%Y-%m-%d")
+    a, b = outputs[False], outputs[True]
+    pd.testing.assert_frame_equal(pd.read_parquet(a / "weights.parquet"),
+                                  pd.read_parquet(b / "weights.parquet"))
+    forecasts = pd.read_parquet(b / "forecasts.parquet")
+    assert set(forecasts["strategy"]) == {"ce", "ew"}
+    assert set(forecasts["forecast_model"]) == {"empirical_daily"}
+    assert not np.allclose(forecasts["var"], pd.read_parquet(a / "forecasts.parquet")["var"])
