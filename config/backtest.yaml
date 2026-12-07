@@ -47,6 +47,11 @@ scenarios:
   n_max: 50000
   rel_se: 0.02
   rel_se_last: 0.01            # ostatnia data (bieżący skład)
+  # Wariant empiryczny z blokami dziennych reszt. Ustaw false dla przebiegu porównawczego.
+  conditional_blocks:
+    enabled: false
+    block_days: 5
+    stress_quantile: 0.20
 
 # Siatka backtestu (ograniczenie: usuń elementy list). Modele z config/models.yaml: dependence.models.
 grid:
@@ -55,6 +60,13 @@ grid:
   strategies: [ce_dep, ce, maxret_es, min_es]
   benchmarks: [ew, mv_hist]
 forecast_model: rvine          # scenariusze dla prognoz ex ante benchmarków (ew, mv_hist)
+# Wspólny model pomiaru ryzyka. Wagi nadal wyznacza model alokacji.
+risk_forecast:
+  enabled: true
+  conditional_blocks: true
+  volatility_regime: true
+  n_scenarios: 10000
+  include_overlay: true
 transaction_cost: 0.001        # koszt c·Σ|x − x̃| (zakup początkowy: c)
 # Opłata za wcześniejszy wykup obligacji oszczędnościowych (SF10) przy zmniejszeniu pozycji: Σ f_i(t)·(x̃_i − x_i)⁺,
 # f_i(t) – ułamek wartości obligacji (data_manipulation.py, pf.data.savings_bonds).

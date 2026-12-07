@@ -96,6 +96,47 @@ specyficzna dla modelu – ziarno (ziarno, data, CRC32(model)). Wszystkie strate
 danej daty korzystają z tych samych scenariuszy danego modelu. Kopuła generuje wartości tylko dla aktywów
 stochastycznych; stopa aktywa SF10 jest stała we wszystkich scenariuszach, R_i = exp(H·μ̂_i) − 1.
 
+Opcjonalny wariant modelu `empirical` (`scenarios.conditional_blocks.enabled` w
+`config/backtest.yaml`) losuje bloki kolejnych wierszy dziennego panelu reszt, domyślnie
+po 5 sesji. Stan stresu wyznacza dolny kwantyl 20% średniej standaryzowanych reszt po aktywach.
+Pierwszy blok rozpoczyna się po historycznej sesji o takim samym
+stanie jak ostatnia wspólna sesja okna. Jeśli brakuje takich bloków, pierwszy blok
+pochodzi z pełnej puli. Kolejne bloki są losowane z pełnej puli. Losowanie zachowuje
+wspólne ruchy aktywów i kolejność szoków wewnątrz bloków. Ścieżki przechodzą przez
+tę samą rekursję GARCH i opóźnienie wykonania co w przebiegu bazowym.
+
+Do porównania prognoz przy identycznych wagach ustaw `forecast_model: empirical` w
+obu przebiegach i porównaj prognozy benchmarku `ew` z opcją bloków wyłączoną
+i włączoną. Parametry bloków ustal przed oceną hold-outu.
+
+Ustawienie `risk_forecast.enabled` włącza dodatkowy generator dziennych empirycznych
+scenariuszy, współdzielony przez prognozy portfeli bez nakładki opcyjnej i benchmarków
+`ew` oraz `mv_hist`. Modele doboru wag pozostają niezależne od tego ustawienia.
+`risk_forecast.conditional_blocks` włącza bloki w generatorze prognoz, korzystając z
+parametrów długości i poziomu stresu z `scenarios.conditional_blocks`. Kolumna
+`forecast_model` oznacza źródło prognoz jako `empirical_daily` lub
+`empirical_daily_blocks`. Domyślny wariant `empirical_daily_regime` używa
+10 000 scenariuszy na datę. Gdy ostatnia 21-sesyjna zmienność znajduje się w
+górnym kwintylu okna, każdy blok po pierwszym ma 50% szans na losowanie z
+historycznych początków po okresach wysokiej zmienności. Aplikacja może czytać
+jeden przebieg `forecasts.parquet`, filtrując `forecast_model` po
+`empirical_daily_regime`. Opcja `risk_forecast.include_overlay` podłącza do
+tych scenariuszy również portfele opcyjne. Doliczane są wypłaty i finansowanie
+premii według już dobranych wag i pozycji. Kolumny `hit_with_loss` i
+`hit_with_profit` w `forecasts.parquet` wskazują przekroczenia VaR odpowiednio
+przy rzeczywistej stracie i przy dodatnim wyniku.
+
+Skrócony test na zapisanych wagach, z eksportem CSV:
+```bash
+python -m pipelines.replay_option_risk --sample holdout --dates 2022-04-01 --scenarios 2500
+python -m pipelines.replay_option_risk --sample all
+```
+Domyślnie korzysta z archiwum `7d0ff370e76f`. Porównuje zapisane prognozy,
+bloki z warunkiem po jednej sesji i wariant ze zwiększoną częstością losowania
+bloków po okresach wysokiej zmienności. Pliki `forecasts.csv` i `summary.csv`
+powstają w katalogu `risk-replay`. Test nie przelicza wag ani pozycji opcyjnych.
+
+
 ## 5. Profile, ekwiwalent pewności i kara za zależność (krok 2)
 
 | id | nazwa | γ | κ | c_SF | c_LT | W_max |
