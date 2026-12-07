@@ -42,7 +42,8 @@ from pf.opt.mv import mv_two_level
 from pf.opt.profiles import TwoLevelResult, equal_weight, load_profiles, optimize_two_level, subfund_data
 from pf.opt.utility import certainty_equivalent
 from pf.portfolio import deterministic_tickers
-from pf.sim.scenarios import ScenarioSet, control_portfolios, es_with_se, model_seed, simulate_adaptive
+from pf.sim.scenarios import (ScenarioSet, conditional_block_sampler, control_portfolios, es_with_se,
+                              model_seed, simulate_adaptive, trailing_market_volatility)
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +66,8 @@ class DateModels:
     models: dict[str, DependenceModel] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
     cached: dict[str, bool] = field(default_factory=dict)
+
+    daily_panel: pd.DataFrame | None = None
 
     @property
     def window_end(self) -> pd.Timestamp:
@@ -100,7 +103,7 @@ def panel_file(cfg: dict) -> str:
 
 
 def fit_margins_step(t: pd.Timestamp, returns: pd.DataFrame, cfg: dict, jobs: int | None = 1,
-                     cache_dir: Path | None = CACHE_DIR, deterministic=()) -> DateModels:
+                     cache_dir: Path | None = CACHE_DIR, deterministic=(), keep_daily: bool = False) -> DateModels:
     """Marginesy i pseudo-obserwacje dla daty t (wczytywane z pamięci podręcznej, jeśli istnieją).
 
     ``deterministic`` – tickery o stopie znanej ex ante (SF10): margines deterministyczny, poza panelem reszt.
@@ -116,13 +119,16 @@ def fit_margins_step(t: pd.Timestamp, returns: pd.DataFrame, cfg: dict, jobs: in
     pfile = panel_file(cfg)
     t0 = time.time()
     has_margins = folder is not None and (folder / "margins.parquet").exists()
-    if has_margins and ((folder / pfile).exists() or (folder / "z.parquet").exists()):
+    has_residuals = folder is not None and (folder / "z.parquet").exists()
+    z = None
+    if has_margins and ((folder / pfile).exists() or has_residuals) and (not keep_daily or has_residuals):
         rows = pd.read_parquet(folder / "margins.parquet").to_dict(orient="records")
         margins = {r["name"]: MarginFit(**r) for r in rows}
         if (folder / pfile).exists():
             panel = pd.read_parquet(folder / pfile)
         else:
-            panel = residual_panel(pd.read_parquet(folder / "z.parquet"), agg_days=k, overlap=overlap)
+            z = pd.read_parquet(folder / "z.parquet")
+            panel = residual_panel(z, agg_days=k, overlap=overlap)
             panel.to_parquet(folder / pfile)
         cached = True
     else:
@@ -136,6 +142,10 @@ def fit_margins_step(t: pd.Timestamp, returns: pd.DataFrame, cfg: dict, jobs: in
             z.to_parquet(folder / "z.parquet")
             panel.to_parquet(folder / pfile)
     dm = DateModels(pd.Timestamp(t), assets, margins, panel, pseudo_observations(panel.to_numpy()))
+    if keep_daily:
+        if z is None:
+            z = pd.read_parquet(folder / "z.parquet")
+        dm.daily_panel = residual_panel(z)
     dm.timings["margins"] = time.time() - t0
     dm.cached["margins"] = cached
     dm.folder = folder  # type: ignore[attr-defined]
@@ -168,17 +178,37 @@ def scenarios_step(dm: DateModels, cfg: dict, bcfg: dict, subfunds: dict, names:
 
 
 def simulate_model(dm: DateModels, name: str, cfg: dict, bcfg: dict, subfunds: dict, latest: bool = False,
-                   extra_lags: tuple[int, ...] = ()) -> ScenarioSet:
+                   extra_lags: tuple[int, ...] = (), *, daily_forecast: bool = False,
+                   volatility: np.ndarray | None = None) -> ScenarioSet:
     rcfg, scfg = cfg["rebalance"], bcfg["scenarios"]
+    risk_cfg = bcfg.get("risk_forecast", {})
+    if daily_forecast and "n_scenarios" in risk_cfg:
+        n = int(risk_cfg["n_scenarios"])
+        if n < 40:
+            raise ValueError("risk_forecast.n_scenarios musi wynosić co najmniej 40")
+        scfg = {**scfg, "batch": min(scfg["batch"], n), "n_min": n, "n_max": n}
     lag = int(bcfg.get("execution_lag", 0))
     portfolios = control_portfolios(dm.assets, subfunds)
     margins = [dm.margins[a] for a in dm.assets]
     w_rng = np.random.default_rng(model_seed(rcfg["seed"], dm.t))
-    m_rng = np.random.default_rng(model_seed(rcfg["seed"], dm.t, name))
-    sset = simulate_adaptive(margins, dm.models[name], rcfg["horizon_days"], portfolios, scfg,
+    m_rng = np.random.default_rng(model_seed(rcfg["seed"], dm.t, "empirical" if daily_forecast else name))
+    block_sampler = None
+    block_cfg = scfg.get("conditional_blocks", {})
+    use_blocks = (bcfg["risk_forecast"].get("conditional_blocks", False) if daily_forecast
+                  else name == "empirical" and block_cfg.get("enabled", False))
+    if daily_forecast or use_blocks:
+        daily = dm.daily_panel.loc[:, dm.stochastic].to_numpy()
+        daily_u = pseudo_observations(daily)
+    model = (fit_model("empirical", daily_u, dm.stochastic, cfg) if daily_forecast else dm.models[name])
+    if use_blocks:
+        block_sampler = conditional_block_sampler(
+            daily_u, daily.mean(axis=1), block_cfg.get("block_days", 5),
+            block_cfg.get("stress_quantile", 0.20), volatility=volatility,
+        )
+    sset = simulate_adaptive(margins, model, rcfg["horizon_days"], portfolios, scfg,
                              rcfg["es_alpha"], w_rng, m_rng, skip=lag,
                              rel_se=scfg["rel_se_last"] if latest else scfg["rel_se"], extra_skips=extra_lags,
-                             eps_cap=cfg["margins"].get("sim_eps_cap"))
+                             eps_cap=cfg["margins"].get("sim_eps_cap"), block_sampler=block_sampler)
     dm.timings[f"sim_{name}"] = sset.seconds
     return sset
 
@@ -342,8 +372,11 @@ def run_date(t: pd.Timestamp, t_next: pd.Timestamp | None, returns: pd.DataFrame
     profiles = {k: v for k, v in load_profiles(pcfg).items() if k in grid_cfg["profiles"]}
     qgrid = np.arange(bcfg["pit_grid_step"], 1.0, bcfg["pit_grid_step"])
 
+    daily_risk = bcfg.get("risk_forecast", {}).get("enabled", False)
     dm = fit_margins_step(t, returns, cfg, jobs=1, cache_dir=cache_dir,
-                          deterministic=deterministic_tickers(subfunds_all))
+                          deterministic=deterministic_tickers(subfunds_all),
+                          keep_daily=daily_risk or ("empirical" in model_names and
+                                      bcfg["scenarios"].get("conditional_blocks", {}).get("enabled", False)))
     fit_models_step(dm, cfg, model_names)
     subfunds = {sf: spec for sf, spec in subfunds_all.items() if set(spec["tickers"]) & set(dm.assets)}
     sfs_tickers = {sf: [a for a in spec["tickers"] if a in dm.assets] for sf, spec in subfunds.items()}
@@ -402,6 +435,30 @@ def run_date(t: pd.Timestamp, t_next: pd.Timestamp | None, returns: pd.DataFrame
     for key, L, r in bench:
         add_result(key, L, r)
 
+    risk_sset = None
+    risk_name = "empirical_daily"
+    if daily_risk:
+        risk_cfg = bcfg["risk_forecast"]
+        volatility = None
+        if risk_cfg.get("conditional_blocks", False):
+            risk_name += "_blocks"
+            if risk_cfg.get("volatility_regime", False):
+                risk_name = "empirical_daily_regime"
+                volatility = trailing_market_volatility(returns.loc[dm.daily_panel.index, dm.stochastic])
+        risk_sset = simulate_model(dm, risk_name, cfg, bcfg, subfunds, latest, extra,
+                                   daily_forecast=True, volatility=volatility)
+        scen_rows.append(scenario_stats_table(t, {risk_name: risk_sset}))
+        add_forecasts(bench, risk_sset, risk_name)
+
+    risk_overlay = risk_sset is not None and overlay is not None and bcfg["risk_forecast"].get("include_overlay", False)
+    if risk_overlay:
+        from pf.options import portfolio as options_portfolio
+
+        risk_R = risk_sset.for_lag(base_lag)
+        risk_sfs = subfund_data(risk_R, dm.assets, subfunds)
+        risk_gross = options_portfolio.scenario_gross(risk_R, dm.assets, overlay.get("fx_name", "USDPLN"))
+        risk_positions = overlay["positions"].get(pd.Timestamp(t), {})
+
     fm = bcfg.get("forecast_model", model_names[0])
     order = ([fm] if fm in model_names else []) + [m for m in model_names if m != fm]
     for name in order:
@@ -425,17 +482,26 @@ def run_date(t: pd.Timestamp, t_next: pd.Timestamp | None, returns: pd.DataFrame
             ov_fc = overlay_step(t, name, dm, sset, sfs_by_lag, caches, variants[0], profiles, overlay, alpha, opt,
                                  subfunds, add_result, ov_legs)
             for key, L, Rc, W, res in ov_fc:
-                losses = -(Rc @ W)
+                if risk_overlay:
+                    losses = -options_portfolio.portfolio_returns_with_overlay(
+                        res, risk_sfs, risk_gross, risk_positions, overlay["kappa"],
+                    )
+                else:
+                    losses = -(Rc @ W)
                 st, tail, qq = loss_forecast(losses, alpha, qgrid)
                 gamma = profiles[key[2]].gamma
-                fc_rows.append({"date": t, **dict(zip(KEY_COLS, key)), "lag": L, "forecast_model": name, **st,
+                fc_rows.append({"date": t, **dict(zip(KEY_COLS, key)), "lag": L,
+                                "forecast_model": risk_name if risk_overlay else name, **st,
                                 "exp_return": -st["mean_loss"], "ce_exante": certainty_equivalent(-losses, None, gamma)})
                 tails.append({"date": t, **dict(zip(KEY_COLS, key)), "tail": tail})
                 qrows.append({"date": t, **dict(zip(KEY_COLS, key)), "quantiles": qq})
             dm.timings[f"overlay_{name}"] = time.time() - t1
         t0 = time.time()
-        add_forecasts(items, sset, name)
-        if name == fm and bench:
+        if risk_sset is None:
+            add_forecasts(items, sset, name)
+        else:
+            add_forecasts(items, risk_sset, risk_name)
+        if risk_sset is None and name == fm and bench:
             add_forecasts(bench, sset, name)
         dm.timings[f"forecast_{name}"] = time.time() - t0
         del sset, sfs_by_lag
