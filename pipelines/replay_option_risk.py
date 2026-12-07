@@ -1,0 +1,228 @@
+"""Porównanie prognoz VaR i ES dla zapisanych portfeli, także opcyjnych."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from pf import ROOT, config, universe
+from pf.backtest import engine
+from pf.backtest.data import holding_sessions
+from pf.models.dependence import fit_model
+from pf.models.rvine import pseudo_observations
+from pf.options import nav, portfolio
+from pf.options.market import fx_log_returns
+from pf.portfolio import deterministic_tickers
+from pf.sim import scenarios
+from pf.sim.scenarios import conditional_block_sampler
+from pipelines.backtest import prepare_returns
+
+KEYS = ["model", "strategy", "profile", "variant"]
+
+
+def exposure(t, target, weights, fund_weights, positions, kappa, market):
+    r, sf = market.view(t)
+    ww = fund_weights.pivot(index=KEYS, columns="subfund", values="weight").fillna(0).reindex(target.index)
+    np.testing.assert_allclose(ww.sum(axis=1), 1, atol=2e-7, rtol=0)
+    tickers = list(r.columns.difference(["USDPLN"]))
+    x = np.zeros((len(tickers), len(target)))
+    legs = {}
+    for subfund, ws in weights.groupby("subfund", observed=True):
+        W = ww[subfund].to_numpy(dtype=float)
+        ticker_weights = ws.pivot_table(index=KEYS, columns="ticker", values="w_sf", aggfunc="sum",
+                                        fill_value=0, observed=True)
+        ts = list(ticker_weights.columns)
+        w = ticker_weights.reindex(target.index, fill_value=0).to_numpy(dtype=float)
+        np.testing.assert_allclose(w[W > 1e-10].sum(axis=1), 1, atol=2e-7, rtol=0)
+        if subfund.endswith("_OV"):
+            D, sublegs = nav._per_ticker(positions.get(subfund[:-3]), ts, kappa)
+            scale = np.divide(W, w @ D, out=np.zeros_like(W), where=W > 0)
+            for i, subleg in enumerate(sublegs):
+                for m, h, call in subleg:
+                    key = (ts[i], m, call)
+                    if key not in legs:
+                        legs[key] = np.zeros(len(target))
+                    legs[key] += scale*w[:, i]*h
+        else:
+            scale = W
+        x[[tickers.index(ticker) for ticker in ts], :] += (scale[:, None]*w).T
+    return r, sf, target, tickers, x, legs
+
+
+def loss_paths(G, gross, x, legs):
+    paths = G @ x
+    if legs:
+        payoffs = []
+        exposures = []
+        for (ticker, m, call), exposure in legs.items():
+            g, f = gross[ticker]
+            payoffs.append(nav.overlay_payoff(g, [(m, 1.0, call)]) * f)
+            exposures.append(exposure)
+        paths += np.column_stack(payoffs) @ np.vstack(exposures)
+    return 1-paths
+
+
+def compare(t, forecasts, ticker_weights, fund_weights, positions, kappa, market, local, cfg, bcfg):
+    target = forecasts.set_index(KEYS).sort_index()
+    r, sf, target, tickers, x, legs = exposure(
+        t, target, ticker_weights, fund_weights, positions, kappa, market)
+    end, = target.end.unique()
+    lag, = target.lag.unique()
+    days = holding_sessions(r.index, t, end, int(lag))
+    G = np.exp(r.loc[days, tickers].fillna(0).sum(axis=0).to_numpy())[None, :]
+    daily_local = local.reindex(index=days, columns=tickers)
+    g = np.exp(daily_local.fillna(0).sum(axis=0).to_numpy())[None, :]
+    actual = loss_paths(G, {ticker: (g[:, i], G[:, i]/g[:, i])
+                        for i, ticker in enumerate(tickers)}, x, legs)[0]
+    delta = np.max(np.abs(actual-target.loss))
+    if delta > 3e-7:
+        raise ValueError(f"{t.date()}: odtworzona strata różni się od archiwum o {delta:.8f}")
+    dm = engine.fit_margins_step(t, r, cfg, cache_dir=engine.CACHE_DIR,
+                                 deterministic=deterministic_tickers(sf), keep_daily=True)
+    daily_u = pseudo_observations(dm.daily_panel.to_numpy())
+    model = fit_model("empirical", daily_u, dm.stochastic, cfg)
+    active = {k: v for k, v in sf.items() if set(v["tickers"]) & set(dm.assets)}
+    controls = scenarios.control_portfolios(dm.assets, active)
+    margins = [dm.margins[a] for a in dm.assets]
+    rcfg = cfg["rebalance"]
+    seed = rcfg["seed"]
+    alpha = rcfg["es_alpha"]
+    keep = [i for i, ticker in enumerate(tickers) if ticker in dm.assets]
+    assert np.abs(x[[i for i in range(len(tickers)) if i not in keep]]).sum() < 1e-9
+    sim_tickers = [tickers[i] for i in keep]
+    legs = {key: a for key, a in legs.items() if np.any(a > 1e-12)}
+    out = target[["date", "end", "sample", "loss", "var", "es", "hit"]].rename(
+        columns={s: s+"_old" for s in ("var", "es", "hit")})
+    volatility = scenarios.trailing_market_volatility(r.loc[dm.daily_panel.index, dm.stochastic])
+    elevated = bool(np.isfinite(volatility[-1]) and volatility[-1] >= np.nanquantile(volatility, .80))
+    out["high_volatility"] = elevated
+    methods = [("blocks1", None)]
+    if elevated:
+        methods.append(("regime", volatility))
+    for label, regime in methods:
+        block_sampler = conditional_block_sampler(daily_u, dm.daily_panel.mean(axis=1).to_numpy(),
+                                                  5, .20, volatility=regime)
+        sset = scenarios.simulate_adaptive(
+            margins, model, rcfg["horizon_days"], controls, bcfg["scenarios"], alpha,
+            np.random.default_rng(scenarios.model_seed(seed, t)),
+            np.random.default_rng(scenarios.model_seed(seed, t, "empirical")),
+            skip=int(lag), eps_cap=cfg["margins"].get("sim_eps_cap"), block_sampler=block_sampler,
+        )
+        gross = portfolio.scenario_gross(sset.R, dm.assets)
+        G = 1+sset.R[:, [dm.assets.index(ticker) for ticker in sim_tickers]]
+        losses = loss_paths(G, gross, x[keep], legs)
+        stats = np.array([scenarios.es_with_se(l, alpha)[:2] for l in losses.T])
+        out[f"var_{label}"], out[f"es_{label}"] = stats.T
+        out[f"hit_{label}"] = out.loss > out[f"var_{label}"]
+    if not elevated:
+        for column in ("var", "es", "hit"):
+            out[f"{column}_regime"] = out[f"{column}_blocks1"]
+    return out.reset_index()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-id", default="7d0ff370e76f")
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--decisions", type=Path)
+    parser.add_argument("--fx", type=Path)
+    parser.add_argument("--sample", choices=["all", "calibration", "holdout"], default="all")
+    parser.add_argument("--dates", nargs="+", type=pd.Timestamp)
+    parser.add_argument("--scenarios", type=int, default=10000)
+    parser.add_argument("--output", type=Path, default=Path("risk-replay"))
+    args = parser.parse_args()
+    if args.scenarios < 40:
+        parser.error("--scenarios wymaga co najmniej 40 scenariuszy")
+
+    archive = args.archive or ROOT / "artifacts" / "backtest" / args.run_id
+    saved = json.loads((archive / "config.json").read_text(encoding="utf-8"))
+    cfg, bcfg, subfunds = saved["models"], saved["backtest"], saved["subfunds"]
+    overlay = dict(bcfg["options_overlay"])
+    bcfg["options_overlay"]["enabled"] = False
+    cfg["dependence"]["aggregation"]["days"] = 1
+    bcfg["scenarios"].update(batch=min(2500, args.scenarios),
+                             n_min=args.scenarios, n_max=args.scenarios)
+    options = config.load("options")["monthly_overlay"]
+    policy = overlay.get("policy") or options["selected"]
+    decisions = pd.read_parquet(args.decisions or ROOT / overlay["decisions"])
+    decisions = decisions.loc[(decisions.policy == policy) & (
+        decisions.variant == "base") & (decisions.h > 0)]
+    positions = {t: dict(tuple(g.groupby("subfund"))) for t, g in decisions.groupby("date")}
+
+    returns = prepare_returns(cfg, bcfg, subfunds)
+    local_cfg = {**cfg, "returns": {"path": overlay["returns_local"]}}
+    local = prepare_returns(local_cfg, bcfg, subfunds)
+    if overlay.get("fx_asset"):
+        fx = pd.read_csv(args.fx or ROOT / overlay["fx_path"],
+                         index_col=0, parse_dates=True).iloc[:, 0].dropna()
+        returns = returns.assign(USDPLN=fx_log_returns(fx, returns.index))
+    market = universe.build(subfunds, returns, cfg["rebalance"])
+
+    forecasts = pd.read_parquet(archive / "forecasts.parquet")
+    forecasts = forecasts.loc[(forecasts.variant == "base") & forecasts.loss.notna()]
+    if args.sample != "all":
+        forecasts = forecasts.loc[forecasts["sample"] == args.sample]
+    if args.dates:
+        missing = set(args.dates).difference(forecasts.date)
+        if missing:
+            parser.error(f"Brak rozliczonych prognoz dla dat {sorted(missing)}")
+        forecasts = forecasts.loc[forecasts.date.isin(args.dates)]
+    if forecasts.empty:
+        parser.error("Brak rozliczonych prognoz dla wybranej próby")
+    selected = forecasts.date.unique()
+    tickers = pd.read_parquet(archive / "weights_tickers.parquet")
+    tickers = tickers.loc[tickers.date.isin(selected)].assign(variant="base")
+    fund = pd.read_parquet(archive / "weights_W.parquet")
+    fund = fund.loc[(fund.variant == "base") & fund.date.isin(selected)]
+    by_ticker = dict(tuple(tickers.groupby("date")))
+    by_fund = dict(tuple(fund.groupby("date")))
+
+    rows = []
+    for i, (t, g) in enumerate(forecasts.groupby("date"), 1):
+        rows.append(compare(t, g, by_ticker[t], by_fund[t], positions.get(t, {}),
+                            options["kappa"], market, local, cfg, bcfg))
+        print(f"{i}/{len(selected)} {t.date()}", flush=True)
+
+    out = pd.concat(rows, ignore_index=True)
+    alpha = float(cfg["rebalance"]["es_alpha"])
+    summary_rows = []
+    for sample, g in out.groupby("sample"):
+        groups = {"all": g, "options": g[g.strategy.str.endswith("_ov")],
+                  "min_es_ov": g[g.strategy == "min_es_ov"]}
+        for group, part in groups.items():
+            if part.empty:
+                continue
+            comparable_es = part[["es_old", "es_blocks1", "es_regime"]].gt(0).all(axis=1)
+            for method in ("old", "blocks1", "regime"):
+                flag = part[f"hit_{method}"].astype(bool)
+                excess = part.loss - part[f"var_{method}"]
+                quantile_score = alpha * excess.clip(lower=0) - (1 - alpha) * excess.clip(upper=0)
+                shared = part.loc[comparable_es]
+                q, e = shared[f"var_{method}"], shared[f"es_{method}"]
+                fz0 = (shared[f"hit_{method}"].astype(bool) * (shared.loss - q) / ((1 - alpha) * e)
+                       + q / e + np.log(e) - 1)
+                summary_rows.append({
+                    "sample": sample, "group": group, "forecast": method,
+                    "months": part.date.nunique(), "forecasts": len(part),
+                    "hits": int(flag.sum()), "expected_hits": len(part) * (1 - alpha),
+                    "rate_percent": 100 * flag.mean(),
+                    "mean_quantile_score": quantile_score.mean(),
+                    "mean_fz0_positive_es": fz0.mean(),
+                    "fz0_forecasts": len(shared),
+                    "hits_with_profit": int((flag & part.loss.lt(0)).sum()),
+                    "hits_with_loss": int((flag & part.loss.gt(0)).sum()),
+                    "hits_at_zero_return": int((flag & part.loss.eq(0)).sum()),
+                })
+    summary = pd.DataFrame(summary_rows)
+    args.output.mkdir(parents=True, exist_ok=True)
+    out.to_csv(args.output / "forecasts.csv", index=False, sep=";", decimal=",")
+    summary.to_csv(args.output / "summary.csv", index=False, sep=";", decimal=",")
+    print(summary.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
