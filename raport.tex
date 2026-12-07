@@ -1,0 +1,835 @@
+\documentclass[10pt,a4paper,oneside]{report}
+
+% Język polski i czcionki
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+
+% Format dokumentu
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% Matematyka
+\usepackage{amsmath,amssymb,amsthm,bm}
+
+% Rysunki i tabele
+\usepackage{graphicx,booktabs}
+\usepackage{tabularx,float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\graphicspath{{figures/backtest/}}
+
+% Bibliografia i odnośniki
+\usepackage[nottoc]{tocbibind}
+\usepackage[hidelinks]{hyperref}
+
+% Środowiska matematyczne
+\theoremstyle{definition}
+\newtheorem{definition}{Definicja}[chapter]
+\theoremstyle{plain}
+\newtheorem{theorem}[definition]{Twierdzenie}
+\newtheorem{lemma}[definition]{Lemat}
+\theoremstyle{remark}
+\newtheorem{remark}[definition]{Uwaga}
+
+% Oznaczenia matematyczne
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\VaR}{\mathrm{VaR}}
+\newcommand{\ES}{\mathrm{ES}}
+\newcommand{\CE}{\mathrm{CE}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+% Strona tytułowa: dane do edycji
+\newcommand{\uczelnia}{Politechnika Wrocławska}
+\newcommand{\wydzial}{Wydział Matematyki}
+\newcommand{\kierunek}{Matematyka stosowana}
+\newcommand{\tytulprojektu}{Analiza ryzyka funduszu inwestycyjnego\\z uwzględnieniem zależności aktywów}
+\newcommand{\autorzy}{Łukasz Banik, nr albumu 276054\\Jakub Bartłomowicz, nr albumu XXXXX\\Michał Marchwiak, nr albumu 276003\\Michał Pluciński, nr albumu XXXXX}
+\newcommand{\miejsceirok}{Wrocław, 2026}
+
+\newcommand{\wskazowka}[1]{\noindent\textit{#1}\par}
+
+\begin{document}
+
+% Strona tytułowa
+\begin{titlepage}
+\centering
+{\Large\bfseries \uczelnia}\\[0.4cm]
+{\large \wydzial}\\[0.4cm]
+Kierunek: \kierunek
+\vfill
+{\Large Projekt inżynierski}\\[0.8cm]
+{\LARGE\bfseries \tytulprojektu}
+\vfill
+\begin{center}
+    \textbf{Streszczenie}
+\end{center}
+\begin{quote}
+Praca dotyczy wpływu jawnego modelowania zależności między aktywami na alokację
+wielosegmentowego funduszu inwestycyjnego. Fundusz składa się z dziesięciu sub-funduszy
+obejmujących akcje notowane na GPW i giełdach amerykańskich, fundusze ETF, obligacje korporacyjne
+oraz detaliczne obligacje oszczędnościowe Skarbu Państwa; wszystkie wyniki wyrażono w PLN. Rozkłady
+brzegowe opisano modelami AR(1)--GJR-GARCH(1,1) ze skośnym rozkładem $t$ Hansena, a strukturę
+zależności siedmioma kopułami: R-, C- i D-vine, Gaussa, $t$-Studenta, niezależności i empiryczną.
+Na podstawie scenariuszy Monte Carlo wyznaczano wagi maksymalizujące ekwiwalent pewności funkcji
+użyteczności CRRA z karą za zależność w dolnym ogonie, osobno dla pięciu profili inwestora zależnego
+od awersji do ryzyka. Metodę zweryfikowano w kroczącym backteście 2008--2026 z próbą hold-out
+obejmującą 69 miesięcy. R-vine najlepiej opisuje dane według BIC, testu Vuonga i log-score poza
+próbą, lecz nie prowadzi do najlepszych portfeli. Przewaga strategii opartych na ekwiwalencie
+pewności nad benchmarkami ogranicza się do profili o niskiej awersji do ryzyka i nie jest
+statystycznie istotna. Prognozy VaR i ES na poziomie 97,5\% systematycznie niedoszacowują ryzyka.
+
+\medskip
+\noindent\textbf{Słowa kluczowe:} kopuły winoroślowe, GJR-GARCH, expected shortfall, ekwiwalent
+pewności, optymalizacja portfela, backtest.
+\end{quote}
+\vfill
+\begin{flushleft}
+    \textbf{Autorzy:}\\
+    \autorzy
+\end{flushleft}
+\vfill
+\miejsceirok
+\end{titlepage}
+
+% Spis treści
+\tableofcontents
+\thispagestyle{empty}
+
+\clearpage
+\pagenumbering{arabic}
+
+% Rodział 1
+\chapter{Wprowadzenie}\label{ch:wprowadzenie}
+
+\section{Motywacja}
+Klasyczna teoria portfela opisuje zależność między aktywami macierzą korelacji liniowej. Takie
+podejście jest wystarczające dla wielowymiarowego rozkładu normalnego, lecz zawodzi w przypadku
+stóp zwrotu o grubych ogonach i asymetrii. W okresach kryzysowych spadki cen aktywów występują
+jednocześnie częściej, niż wynikałoby to z korelacji wyznaczonej na całej próbie, co bezpośrednio
+zwiększa straty zdywersyfikowanego portfela~\cite{embrechts2002}. Teoria kopuł pozwala oddzielić
+modelowanie rozkładów jednowymiarowych od modelowania struktury zależności, a kopuły winoroślowe
+umożliwiają elastyczny opis tej struktury w wysokim wymiarze~\cite{aas2009}.
+
+\section{Cel i zakres pracy}
+Celem projektu jest odpowiedź na pytanie badawcze:
+\begin{quote}
+\itshape Jak wybór modelu zależności wpływa na prognozowane straty funduszu oraz na jego wyniki po
+rebalansowaniu, dla inwestorów o różnej awersji do ryzyka?
+\end{quote}
+Zakres prac obejmuje: (1) przygotowanie dziennych danych rynkowych w PLN dla ok. 270 instrumentów
+oraz obligacji skarbowych; (2) estymację modeli brzegowych i siedmiu modeli zależności;
+(3) generowanie miesięcznych scenariuszy stóp zwrotu; (4) dwupoziomową optymalizację składu funduszu
+dla pięciu profili inwestora; (5) kroczący backtest z rozdzieleniem próby kalibracyjnej i hold-out;
+(6) ocenę prognoz ryzyka i ranking strategii. Całość zaimplementowano jako pakiet \code{pf}
+w języku Python wraz z zestawem skryptów uruchomieniowych i testów.
+
+Rozdział~\ref{ch:teoria} przedstawia podstawy teoretyczne i zastosowane metody,
+rozdział~\ref{ch:projekt} dane, parametry eksperymentów, procedurę backtestu i implementację,
+rozdział~\ref{ch:wyniki} wyniki wraz z dyskusją, a rozdział~\ref{ch:podsumowanie} wnioski.
+
+% Rodział 2
+\chapter{Podstawy teoretyczne i zastosowane metody}\label{ch:teoria}
+
+\section{Podstawy teoretyczne}
+
+\subsection{Kopuły i twierdzenie Sklara}
+\begin{definition}
+  Kopułą $d$-wymiarową nazywamy dystrybuantę $C\colon[0,1]^d\to[0,1]$ wektora losowego
+  o rozkładach brzegowych jednostajnych na $[0,1]$.
+\end{definition}
+\begin{theorem}[Sklar~\cite{sklar1959}]
+  Niech $F$ będzie dystrybuantą wektora $(X_1,\dots,X_d)$ o ciągłych dystrybuantach brzegowych
+  $F_1,\dots,F_d$. Istnieje dokładnie jedna kopuła $C$ taka, że
+  \begin{equation}
+    F(x_1,\dots,x_d)=C\bigl(F_1(x_1),\dots,F_d(x_d)\bigr),\qquad x\in\R^d .
+  \end{equation}
+\end{theorem}
+Gęstość łączna rozkłada się zatem na iloczyn
+$f(x)=c\bigl(F_1(x_1),\dots,F_d(x_d)\bigr)\prod_{i}f_i(x_i)$, co uzasadnia estymację dwuetapową:
+najpierw rozkładów brzegowych, następnie kopuły~\cite{joe2014}. Miarami zależności niezależnymi od
+rozkładów brzegowych są $\tau$ Kendalla oraz współczynniki zależności w ogonach,
+w szczególności w dolnym ogonie
+\begin{equation}
+  \lambda_L=\lim_{q\to0^+}P\bigl(U_2\le q\mid U_1\le q\bigr)=\lim_{q\to 0^+}\frac{C(q,q)}{q}.
+\end{equation}
+Kopuła Gaussa ma $\lambda_L=0$, kopuła $t$ ma symetryczną dodatnią zależność w obu ogonach,
+kopuła Claytona wyłącznie w dolnym, a kopuła Gumbela wyłącznie w górnym ogonie~\cite{nelsen2006}.
+
+\subsection{Kopuły winoroślowe}
+Konstrukcja kopuł parowych~\cite{bedford2002,aas2009} rozkłada gęstość $d$-wymiarowej kopuły na
+iloczyn $\frac{d(d-1)}{2}$ dwuwymiarowych kopuł warunkowych przypisanych krawędziom ciągu drzew
+$T_1,\dots,T_{d-1}$ (tzw.\ winorośli regularnej, R-vine):
+\begin{equation}\label{eq:rvine}
+  c(u_1,\dots,u_d)=\prod_{\ell=1}^{d-1}\ \prod_{e\in T_\ell}
+  c_{a_e b_e\mid D_e}\Bigl(F(u_{a_e}\mid u_{D_e}),\,F(u_{b_e}\mid u_{D_e})\Bigr),
+\end{equation}
+gdzie $D_e$ jest zbiorem warunkującym krawędzi $e$. Dystrybuanty warunkowe wyznacza się rekurencyjnie
+za pomocą $h$-funkcji
+\begin{equation}
+  h(u\mid v;\theta)=\frac{\partial C(u,v;\theta)}{\partial v}.
+\end{equation}
+Szczególnymi przypadkami są C-vine (każde drzewo jest gwiazdą o jednym korzeniu) i D-vine (każde
+drzewo jest ścieżką). W praktyce stosuje się obcięcie: krawędziom drzew o numerze większym niż $L$
+przypisuje się kopułę niezależności, co redukuje liczbę parametrów przy niewielkiej utracie
+dopasowania. Strukturę R-vine wybiera się algorytmem Dißmanna i in.~\cite{dissmann2013}, budującym
+kolejne maksymalne drzewa rozpinające z wagami $|\hat\tau_{ij}|$.
+
+\subsection{Modele zmienności warunkowej}
+Dzienne log-stopy zwrotu $r_t=\ln P_t-\ln P_{t-1}$ wykazują skupianie zmienności, grube ogony
+i asymetryczną reakcję zmienności na spadki. Model AR(1)--GJR-GARCH(1,1)~\cite{glosten1993} ma postać
+\begin{equation}\label{eq:garch}
+  r_t=\mu+\phi r_{t-1}+\varepsilon_t,\qquad \varepsilon_t=\sigma_t z_t,\qquad
+  \sigma_t^2=\omega+\bigl(\alpha+\delta\,\ind\{\varepsilon_{t-1}<0\}\bigr)\varepsilon_{t-1}^2
+  +\beta\sigma_{t-1}^2,
+\end{equation}
+gdzie $\delta>0$ oznacza efekt dźwigni. Innowacje $z_t$ mają skośny rozkład $t$
+Hansena~\cite{hansen1994} z parametrami kształtu $\eta>2$ i skośności $\lambda\in(-1,1)$.
+Standaryzowane reszty $\hat z_t=\hat\varepsilon_t/\hat\sigma_t$ są w przybliżeniu niezależne
+o jednakowym rozkładzie i stanowią podstawę estymacji kopuły~\cite{mcneil2000}.
+
+\subsection{Miary ryzyka}
+Dla straty $L$ i poziomu $\alpha\in(0,1)$ Value at Risk i Expected Shortfall są zdefiniowane jako
+\begin{equation}
+  \VaR_\alpha(L)=\inf\{\ell\colon P(L\le\ell)\ge\alpha\},\qquad
+  \ES_\alpha(L)=\frac{1}{1-\alpha}\int_\alpha^1\VaR_u(L)\,du .
+\end{equation}
+$\ES_\alpha$ jest koherentną miarą ryzyka~\cite{artzner1999,acerbi2002}; w szczególności jest
+subaddytywna i wypukła względem wag portfela, czego nie zapewnia $\VaR_\alpha$. Dla $N$ jednakowo
+prawdopodobnych scenariuszy strat $L_1,\dots,L_N$ estymatorem jest średnia
+$\lceil(1-\alpha)N\rceil$ największych strat.
+
+\subsection{Użyteczność CRRA i ekwiwalent pewności}
+Funkcja użyteczności o stałej względnej awersji do ryzyka (CRRA) ma postać
+\begin{equation}
+  u_\gamma(g)=\frac{g^{1-\gamma}}{1-\gamma}\ (\gamma\neq1),\qquad u_1(g)=\ln g,
+\end{equation}
+a współczynnik $\frac{-g\,u_\gamma''(g)}{u_\gamma'(g)}=\gamma$ jest stały~\cite{pratt1964}.
+Ekwiwalentem pewności stopy zwrotu $R$ nazywamy liczbę $\CE$ spełniającą
+$u_\gamma(1+\CE)=\E[\,u_\gamma(1+R)]$. Dla portfela o wagach $w$ i scenariuszy
+$R_1,\dots,R_N\in\R^d$ otrzymujemy
+\begin{equation}\label{eq:ce}
+  \CE_\gamma(w)=\Bigl(\frac1N\sum_{s=1}^N\bigl(1+R_s^\top w\bigr)^{1-\gamma}\Bigr)^{\frac{1}{1-\gamma}}-1 .
+\end{equation}
+$\CE_\gamma$ jest średnią potęgową rzędu $1-\gamma<1$ zmiennych $1+R_s^\top w$, a zatem funkcją
+wklęsłą wag, spełniającą $\CE_\gamma(w)\le\E[R^\top w]$. W odróżnieniu od kryterium
+średniej--wariancji uwzględnia ona wszystkie momenty rozkładu, w tym ogony.
+
+\section{Zastosowane metody}\label{sec:metoda}
+Oznaczenia sub-funduszy SF1--SF10 oraz strukturę funduszu opisano w
+podrozdziale~\ref{sec:struktura}. Rysunek~\ref{fig:schemat} przedstawia schemat kroku modelowego
+wykonywanego w każdej dacie rebalansowania.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=4mm,
+      box/.style={draw,rounded corners=2pt,fill=gray!8,text width=24mm,align=center,
+        minimum height=13mm,font=\small},>=Stealth]
+    \node[box] (a) {okno 1260 sesji do $t-1$};
+    \node[box,right=of a] (b) {marginesy GJR-GARCH};
+    \node[box,right=of b] (c) {pseudo-obserwacje, 7 kopuł};
+    \node[box,right=of c] (d) {scenariusze MC, $H=21$};
+    \node[box,right=of d] (e) {optymalizacja wag, prognozy ryzyka};
+    \foreach \x/\y in {a/b,b/c,c/d,d/e}\draw[->] (\x)--(\y);
+  \end{tikzpicture}
+  \caption{Krok modelowy w dacie rebalansowania $t$.}\label{fig:schemat}
+\end{figure}
+
+\subsection{Estymacja rozkładów brzegowych}
+Dla każdego instrumentu model~\eqref{eq:garch} estymowano metodą największej wiarygodności
+(pakiet \code{arch}~\cite{arch}) w oknie 1260 sesji poprzedzających datę decyzji, na stopach
+przemnożonych przez 100 w celu poprawy uwarunkowania numerycznego. Do optymalizacji dopuszczano
+instrumenty posiadające co najmniej 750 obserwacji w oknie. Dla obligacji SF10 dzienną stopę
+w horyzoncie przyjęto jako średnią z 21 ostatnich sesji, bez składnika losowego.
+
+\subsection{Pseudo-obserwacje i agregacja reszt}
+Sesje GPW (zamknięcie 17:00), NYSE (22:00) i fixing NBP (ok.\ 11:50) nie są synchroniczne, przez co
+część współzmienności ujawnia się z opóźnieniem jednej sesji. Kopuły estymowano zatem na sumach
+standaryzowanych reszt z $k=5$ kolejnych sesji:
+\begin{equation}
+  s_{i,t}=\sum_{j=0}^{k-1}\hat z_{i,t-j},\qquad
+  \operatorname{cov}(s_i,s_j)=k\,\gamma_{ij}(0)+(k-1)\bigl(\gamma_{ij}(1)+\gamma_{ji}(1)\bigr),
+\end{equation}
+gdzie druga równość zachodzi przy zależności ograniczonej do opóźnienia o jedną sesję. Następnie
+wyznaczono pseudo-obserwacje
+\begin{equation}
+  \hat u_{i,t}=\frac{\operatorname{rank}(s_{i,t})}{n+1}\in(0,1).
+\end{equation}
+Podejście to jest półparametryczne: oszacowanie kopuły nie zależy od ewentualnie błędnej
+specyfikacji rozkładu brzegowego. Wszystkie modele zależności estymowano na tych samych
+pseudo-obserwacjach, co pozwala porównywać je przy ustalonych marginesach. Diagnostyka stóp
+21-dniowych wykazała, że przy $k=5$ średni błąd bezwzględny korelacji Spearmana między
+sub-funduszami w scenariuszach względem danych maleje z 0,125 (panel dzienny) do 0,076.
+
+\subsection{Modele zależności}
+Porównano siedem modeli:
+\begin{itemize}
+  \item \textbf{R-vine}: struktura algorytmem Dißmanna, obcięcie na $L=3$ drzewach;
+  \item \textbf{C-vine}: w drzewie $T_\ell$ korzeń maksymalizujący sumę $|\hat\tau|$ warunkowych;
+  \item \textbf{D-vine}: porządek zmiennych z przybliżonej maksymalnej ścieżki Hamiltona
+    (algorytm zachłanny i 2-opt);
+  \item \textbf{kopuła Gaussa}: macierz $R=\operatorname{corr}(\Phi^{-1}(\hat U))$ z naprawą
+    dodatniej określoności metodą Highama~\cite{higham2002};
+  \item \textbf{kopuła $t$}: $\rho_{ij}=\sin(\pi\hat\tau_{ij}/2)$, liczba stopni swobody $\nu$
+    z profilu wiarygodności;
+  \item \textbf{kopuła niezależności} oraz \textbf{kopuła empiryczna} (losowanie wierszy panelu
+    pseudo-obserwacji).
+\end{itemize}
+Dla każdej krawędzi winorośli wykonywano test niezależności oparty na $\tau$ Kendalla
+(poziom 5\%), a następnie wybierano rodzinę według kryterium AIC spośród kopuł Gaussa, $t$,
+Claytona i Gumbela (z obrotami o $90^\circ$, $180^\circ$, $270^\circ$) oraz Franka. Parametry
+szacowano sekwencyjną metodą największej wiarygodności, startując z odwrócenia $\tau$ Kendalla,
+np.\ $\theta_{\text{Clayton}}=2\tau/(1-\tau)$, $\theta_{\text{Gumbel}}=1/(1-\tau)$.
+
+Do oceny modeli zastosowano kryteria $\mathrm{AIC}=2p-2\ell$ i $\mathrm{BIC}=p\ln n-2\ell$, test
+Vuonga~\cite{vuong1989} z poprawką Schwarza
+\begin{equation}
+  Z=\frac{\sum_{t=1}^n m_t-\tfrac{p_1-p_2}{2}\ln n}{\sqrt n\,s_m},\qquad
+  m_t=\ln c_1(\hat u_t)-\ln c_2(\hat u_t),
+\end{equation}
+oraz log-score poza próbą $\mathrm{LS}=\sum_t\ln\hat c(u_t)$, gdzie $u_t$ powstają z filtru GARCH
+zastosowanego naprzód z parametrami z okna estymacji.
+
+\subsection{Scenariusze Monte Carlo}
+Scenariusz miesięczny powstaje w czterech krokach: (1) losowanie $U_{s,h}\sim C$ dla
+$h=1,\dots,21$; (2) transformacja $z_{i,s,h}=F^{-1}_{\text{skew-}t}(U_{i,s,h})$; (3) rekursja
+GARCH od stanu na koniec okna; (4) agregacja $R_{i,s}=\exp\bigl(\sum_h r_{i,s,h}\bigr)-1$.
+Otrzymuje się macierz $R\in\R^{N\times d}$ prostych miesięcznych stóp zwrotu w PLN. Wszystkie
+modele korzystają ze wspólnych liczb losowych, zatem różnice między nimi wynikają z kopuły, a nie
+z szumu symulacji. Liczbę scenariuszy dobierano adaptacyjnie partiami po 2500, aż do spełnienia
+warunku $\frac{\mathrm{SE}(\hat{\ES})}{|\hat{\ES}|}\le 0{,}02$ dla portfeli kontrolnych
+(lub $N=50\,000$), gdzie
+\begin{equation}
+  \mathrm{SE}\bigl(\widehat{\ES}_\alpha\bigr)=\sqrt{\frac{\operatorname{Var}(L\mid L>\VaR_\alpha)
+  +\alpha\,(\ES_\alpha-\VaR_\alpha)^2}{(1-\alpha)N}} .
+\end{equation}
+Symulowane innowacje ograniczono do $2\max_t|\hat\varepsilon_t|$ z okna, co zapobiega niestabilności
+rekursji przy rozkładach o $\eta<4$.
+
+\subsection{Kara za zależność w dolnym ogonie}
+Z pseudo-obserwacji scenariuszy $V_{s,i}=\operatorname{rank}(R_{s,i})/(N+1)$ wyznaczono macierz
+\begin{equation}
+  \Lambda_{ij}(q)=\frac{1}{Nq}\sum_{s=1}^N\ind\{V_{s,i}\le q\}\,\ind\{V_{s,j}\le q\},\qquad q=0{,}05,
+\end{equation}
+będącą oszacowaniem $P(V_j\le q\mid V_i\le q)$. Ponieważ $\Lambda=I^\top I/(Nq)$, gdzie $I$ jest
+macierzą indykatorów, $\Lambda$ jest dodatnio półokreślona. Dla aktywów niezależnych
+$\Lambda_{ij}\approx q$, dla komonotonicznych $\Lambda_{ij}=1$, a dla aktywów SF10 o stałej stopie
+$\Lambda_{ij}=0$. Problem optymalizacyjny ma postać
+\begin{equation}\label{eq:cel}
+  \max_{w}\ \CE_\gamma(w)-\kappa\,\sigma^{EW}\,w^\top\Lambda(q)\,w,
+\end{equation}
+gdzie $\sigma^{EW}$ jest odchyleniem standardowym portfela równych wag, skalującym karę do poziomu
+zmienności. Funkcja celu jest wklęsła, a zbiór dopuszczalny wielościanem wypukłym, więc każde
+maksimum lokalne jest globalne. Do rozwiązania zastosowano metodę SLSQP~\cite{scipy2020}
+z gradientem analitycznym
+\begin{equation}
+  \nabla\CE_\gamma(w)=M^{\frac{\gamma}{1-\gamma}}\,\frac1N\sum_{s}(1+R_s^\top w)^{-\gamma}R_s,
+  \qquad M=\frac1N\sum_s(1+R_s^\top w)^{1-\gamma},
+\end{equation}
+obliczanym w skali logarytmicznej dla dużych $\gamma$.
+
+\subsection{Optymalizacja dwupoziomowa i ograniczenie look-through}
+Na \textbf{poziomie 1} dla każdego sub-funduszu $k$ wyznacza się
+\begin{equation}
+  w_k^*=\arg\max_{w}\ \CE_\gamma\bigl(R^{(k)}w\bigr)-\kappa\sigma^{EW}_k w^\top\Lambda_k w,
+  \quad \mathbf 1^\top w=1,\quad 0\le w_i\le\max(c_{SF},1/n_k).
+\end{equation}
+Na \textbf{poziomie 2}, przy scenariuszach sub-funduszy $R^{SF}_{s,k}=R^{(k)}_s w_k^*$,
+\begin{equation}
+  W^*=\arg\max_{W}\ \CE_\gamma\bigl(R^{SF}W\bigr)-\kappa\sigma^{EW}_{SF}W^\top\Lambda^{SF}W,
+  \quad\mathbf 1^\top W=1,\quad 0\le W_k\le u_k .
+\end{equation}
+Ograniczenie ekspozycji look-through $x_i=W_kw_{k,i}\le c_{LT}$ jest równoważne
+\begin{equation}
+  W_k\le u_k=\min\bigl(W_{\max},\,c_{LT}/m_k\bigr),\qquad m_k=\max_i w^*_{k,i}.
+\end{equation}
+Nieliniowe ograniczenie sprowadza się więc do ograniczenia liniowego. Gdy $\sum_ku_k<1$, limit
+$c_{LT}$ jest proporcjonalnie luzowany; w badanym przebiegu nie było to konieczne. Należy
+podkreślić, że dekompozycja jest heurystyką: poziom~1 optymalizuje $\CE$ pojedynczego sub-funduszu,
+a nie całego portfela.
+
+% Rodział 3
+\chapter{Projekt badań numerycznych}\label{ch:projekt}
+
+\section{Źródła i charakterystyka danych}\label{sec:dane}
+Dzienne notowania z okresu 2005-01-04 -- 2026-10-29 pobrano z biblioteki \code{yfinance}, a w razie
+braków ze Stooq. Ceny w USD przeliczono na PLN według średnich kursów NBP, przez co stopy aktywów
+zagranicznych zawierają ryzyko walutowe~\cite{kurach2016}. Sesje o zerowym wolumenie pominięto.
+Stopą wolną od ryzyka jest WIBOR~1M; ze względu na niedostępność szeregu dziennego użyto średnich
+miesięcznych (Eurostat), a dla października 2026~r.\ stopy referencyjnej NBP. Stopę okresu
+liczono w konwencji ACT/365.
+
+Tabela~\ref{tab:opis} podsumowuje własności dziennych log-stóp 267 instrumentów. Hipoteza
+normalności została odrzucona dla wszystkich instrumentów przez każdy z sześciu testów zgodności
+(m.in.\ Kołmogorowa--Smirnowa i Andersona--Darlinga), a hipoteza rozkładu $t$-Studenta dla
+18--29\% instrumentów, zależnie od testu. Uzasadnia to wybór rozkładu o grubych ogonach dla innowacji.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Statystyki opisowe dziennych log-stóp w PLN (267 instrumentów).}\label{tab:opis}
+  \begin{tabular}{lrrr}
+    \toprule
+    Wielkość & $Q_1$ & mediana & $Q_3$\\
+    \midrule
+    Liczba obserwacji & 5354 & 5490 & 5490\\
+    Roczna średnia stopa [\%] & 5,6 & 8,9 & 12,9\\
+    Roczne odchylenie standardowe [\%] & 26,1 & 33,0 & 39,6\\
+    Skośność & $-0{,}31$ & $-0{,}09$ & 0,12\\
+    Kurtoza nadwyżkowa & 5,7 & 8,2 & 13,1\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Struktura funduszu}\label{sec:struktura}
+Fundusz ma budowę dwupoziomową. Wektor ekspozycji \emph{look-through} na instrumenty ma postać
+\begin{equation}
+  x=\sum_{k=1}^{10}W_k\,w_k,\qquad \mathbf 1^\top W=1,\qquad \mathbf 1^\top w_k=1,
+\end{equation}
+gdzie $w_k$ są wagami instrumentów w sub-funduszu $k$, a $W_k$ wagą sub-funduszu. Segmenty
+przedstawia tabela~\ref{tab:sf}.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Sub-fundusze i przykładowe instrumenty.}\label{tab:sf}
+  \begin{tabularx}{\textwidth}{llX}
+    \toprule
+    SF & segment & instrumenty\\
+    \midrule
+    SF1 & akcje polskie & 10 spółek GPW wybieranych z puli ok.\ 40\\
+    SF2 & akcje USA & 10 spółek wybieranych z puli ok.\ 120\\
+    SF3 & rynki rozwinięte ex-USA & EFA, EWJ, EWU, EWG, EWQ, EWL, EWC, EWA, EWN, EWS\\
+    SF4 & rynki wschodzące & EEM, MCHI, INDA, EWZ, EWW, EWT, THD, IDX, TUR, EZA\\
+    SF5 & obligacje skarbowe USA & SHY, IEI, IEF, TLT, GOVT, VGSH, VGIT, VGLT, SCHO, SCHR\\
+    SF6 & obligacje korporacyjne IG & LQD, VCIT, VCSH, IGSB, IGIB, USIG\\
+    SF7 & obligacje high yield & HYG, JNK, ANGL, FALN\\
+    SF8 & złoto i spółki wydobywcze & 5 ETF-ów na złoto oraz 5 spółek z puli 18\\
+    SF9 & nieruchomości (REIT) & 10 spółek wybieranych z puli 36\\
+    SF10 & obligacje oszczędnościowe SP & OTS, DOS, DOR, ROR, TOZ, TOS, COI, EDO\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Uniwersum punktowe w czasie.} Aby ograniczyć obciążenie doborem ex post, skład SF1, SF2,
+SF9 i części SF8 ustala się w każdej dacie reguły wyłącznie na danych sprzed tej daty. Raz w roku
+(w styczniu) wybiera się spółki o największej średniej z 12 miesięcznych median dziennej wartości
+obrotu, spośród spółek posiadających co najmniej 750 sesji historii. W każdej dacie fundusz obejmuje
+ok. 80 instrumentów.
+
+\paragraph{Obligacje skarbowe (SF10).} Obligacje detaliczne nie są notowane, dlatego ich
+stopy zwrotu odtworzono z warunków emisji~\cite{blazewski2026}. Indeks rodziny jest wartością
+pozycji (nominał wraz z narosłymi odsetkami) kupionej w pierwszej dostępnej serii i rolowanej przy
+wykupie po cenie zamiany. Dla obligacji o nominale 100~zł w okresie odsetkowym $[b_{k-1},b_k)$
+\begin{equation}
+  u(d)=100\prod_{j<k}(1+r_j\tau_j)\Bigl(1+r_k\tau_k\frac{d-b_{k-1}}{b_k-b_{k-1}}\Bigr),
+\end{equation}
+gdzie $r_j$ jest stopą roczną okresu, a $\tau_j$ jego długością w latach. Sprzedaż przed wykupem
+obciąża opłata za wcześniejszy wykup. Ponieważ stopa w horyzoncie miesiąca jest znana ex ante,
+SF10 ma margines deterministyczny i nie wchodzi do modeli zależności.
+
+\section{Profile inwestora i strategie porównawcze}
+Rozważono pięć profili (tabela~\ref{tab:profile}). Limit $W_{\max}$ jest aktywny tylko poniżej
+progu $\frac{c_{LT}}{c_{SF}}$; w profilach P1--P3 ustawiono go poniżej tego progu.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Parametry profili inwestora.}\label{tab:profile}
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    Profil & nazwa & $\gamma$ & $\kappa$ & $c_{SF}$ & $c_{LT}$ & $c_{LT}/c_{SF}$ & $W_{\max}$\\
+    \midrule
+    P1 & konserwatywny & 10  & 1,00 & 0,20 & 0,05 & 0,25  & 0,20\\
+    P2 & umiarkowany   & 7   & 0,60 & 0,25 & 0,07 & 0,28  & 0,225\\
+    P3 & zrównoważony  & 5   & 0,35 & 0,30 & 0,10 & 0,33  & 0,25\\
+    P4 & dynamiczny    & 3   & 0,15 & 0,40 & 0,15 & 0,375 & 0,60\\
+    P5 & agresywny     & 1,5 & 0,05 & 0,50 & 0,25 & 0,50  & 0,75\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Dla każdej pary (model, profil) wyznaczono cztery strategie: \code{ce\_dep} (problem
+\eqref{eq:cel}, {\itshape certainty equivalent + dependence}), \code{ce} ($\kappa=0$),
+\code{min\_es} (minimalizacja $\ES$) oraz \code{maxret\_es} (maksymalizacja $\E[R^\top w]$ przy
+$\ES_\alpha(w)\le\ES_\alpha(w^{EW})$). Dwie ostatnie sprowadzono do programowania
+liniowego~\cite{rockafellar2000}:
+\begin{equation}
+  \min_{w,\zeta,v}\ \zeta+\frac{1}{N(1-\alpha)}\sum_{s=1}^N v_s\quad\text{p.w.}\quad
+  v_s\ge -R_s^\top w-\zeta,\ v_s\ge0,\ \mathbf 1^\top w=1,\ 0\le w\le\bar w .
+\end{equation}
+Benchmarkami są: portfel równych wag (\code{ew}), portfel średnia--wariancja
+$\max_w\mu^\top w-\tfrac\gamma2w^\top\Sigma w$ z estymatorem kowariancji
+Ledoita--Wolfa~\cite{ledoit2004} (\code{mv\_hist}) oraz indeksy S\&P~500 z dywidendami (ETF SPY
+w PLN, \code{idx\_spx}) i WIG20TR (\code{idx\_wig20}).
+
+\section{Procedura backtestu}
+Rebalansowanie następuje w pierwszej sesji każdego miesiąca $t$. Decyzja wykorzystuje wyłącznie
+dane do sesji $t-1$, a transakcja jest realizowana po cenie zamknięcia sesji $t$; między datami
+portfel jest utrzymywany bez zmian, z dryfem wag
+$\tilde x_i=x_{t-1,i}\prod_j(1+r_{i,j})/V$. Koszt przejścia do nowych wag wynosi
+\begin{equation}
+  k_t=c\sum_i|x_{t,i}-\tilde x_i|+\sum_if_i(t)\,(\tilde x_i-x_{t,i})^+,\qquad
+  r_t^{\text{net}}=(1-k_t)(1+r_t^{\text{brutto}})-1,
+\end{equation}
+gdzie $c=0{,}1\%$, a $f_i(t)$ jest opłatą za wcześniejszy wykup obligacji SF10. Próba kalibracyjna
+obejmuje okresy realizacji 2008--2020 (156 miesięcy), a próba hold-out 2021-01 -- 2026-09
+(69 miesięcy). Przed pierwszą datą hold-out parametry meta ($\gamma$, $\kappa$, limity, $q$,
+tolerancja MC, obcięcie winorośli) są zamrażane wraz ze skrótem konfiguracji. Modele GARCH i kopuły
+są natomiast estymowane ponownie w każdym miesiącu, co stanowi część strategii.
+
+\section{Kryteria oceny prognoz ryzyka i wyników}
+Na podstawie prognoz $\VaR$ i $\ES$ na poziomie $\alpha=97{,}5\%$ i zrealizowanych strat
+przeprowadzono testy: Kupca~\cite{kupiec1995}, Christoffersena~\cite{christoffersen1998}
+(niezależność i pokrycie warunkowe), test $Z_2$~\cite{acerbi2014} z wartościami krytycznymi
+wyznaczonymi symulacyjnie oraz testy Du i Escanciano~\cite{du2017} oparte na transformacie
+$H_t=(u_t-\alpha)\ind\{u_t\ge\alpha\}/(1-\alpha)$ wartości $u_t=\hat F_t(L_t)$.
+
+Prognozy $\ES$ porównano z oszacowaniami ex post uzyskanymi na zrealizowanych dziennych stopach
+netto: filtrowaną symulacją historyczną (FHS)~\cite{barone1999}, bootstrapem
+stacjonarnym~\cite{politis1994} z długością bloku według Politisa i White'a~\cite{politis2004}
+oraz, dla strategii głównej, wielowymiarową symulacją z R-vine na szeregach sub-funduszy.
+
+Główną miarą wyników jest zrealizowany ekwiwalent pewności stóp nadwyżkowych
+$1+\tilde r_t=(1+r_t)/(1+r_{f,t})$,
+\begin{equation}
+  \widehat{\CE}=\Bigl(\frac1T\sum_{t=1}^T(1+\tilde r_t)^{1-\gamma}\Bigr)^{\frac1{1-\gamma}}-1,
+\end{equation}
+w skali rocznej $(1+\widehat\CE)^{12}-1$, liczony przy $\gamma$ danego profilu. Uzupełniająco
+wyznaczono wskaźnik Sharpe'a z błędem standardowym Lo~\cite{lo2002}, wskaźniki Sortino, Calmara
+i Omega oraz maksymalne obsunięcie. Do wnioskowania statystycznego zastosowano procedurę Model
+Confidence Set~\cite{hansen2011} na stracie $-u_\gamma(1+\tilde r_t)$ (poziom 10\%) oraz test
+różnicy wskaźników Sharpe'a Ledoita--Wolfa~\cite{ledoit2008} względem portfela równych wag.
+
+\section{Implementacja}\label{sec:impl}
+
+\subsection{Architektura oprogramowania}
+Projekt zrealizowano w języku Python jako pakiet \code{pf} korzystający z bibliotek \code{numpy},
+\code{scipy}, \code{pandas} i \code{arch}. Strukturę pakietu przedstawia tabela~\ref{tab:moduly}.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Moduły pakietu \code{pf}.}\label{tab:moduly}
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    Moduł & zawartość\\
+    \midrule
+    \code{pf.data} & pobieranie notowań i kursów, stopa wolna od ryzyka, kontrola kompletności,
+      indeksy obligacji oszczędnościowych\\
+    \code{pf.universe} & skład sub-funduszy punktowo w czasie (ranking obrotów)\\
+    \code{pf.models} & marginesy GARCH, kopuły parowe z $h$-funkcjami i ich odwrotnościami, R-, C-
+      i D-vine, wspólny interfejs modeli zależności, kryteria dopasowania\\
+    \code{pf.sim} & scenariusze z adaptacyjną liczbą symulacji i wspólnymi liczbami losowymi\\
+    \code{pf.opt} & ekwiwalent pewności i gradient, kara za zależność, optymalizacja dwupoziomowa,
+      LP Rockafellara--Uryaseva, model średnia--wariancja\\
+    \code{pf.backtest} & harmonogram i okna, krok daty, realizacja stóp i koszty, testy VaR/ES,
+      MC ex post, miary i ranking\\
+    \code{pf.options} & moduł opcyjny: wycena Blacka--Scholesa--Mertona, zmienność implikowana,
+      miesięczna nakładka opcyjna\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Wszystkie modele zależności implementują wspólny interfejs (metody \code{fit}, \code{simulate},
+\code{logpdf}, \code{aic}, \code{bic}) i są rejestrowane pod nazwą, dzięki czemu backtest jest
+niezależny od konkretnego modelu. $h$-funkcje i ich odwrotności mają postać zamkniętą, z wyjątkiem
+odwrotności $h$-funkcji kopuły Gumbela, wyznaczanej metodą Newtona.
+
+\subsection{Potok obliczeń i odtwarzalność}
+Obliczenia uruchamiane są sekwencją skryptów: import i przetworzenie danych, estymacja modeli na
+pełnej próbie kalibracyjnej, nakładka opcyjna, backtest (osobno kalibracja i hold-out), konsolidacja,
+MC ex post i ranking. Potok jest przyrostowy i wznawialny: wyniki każdej daty są zapisywane osobno,
+a modele trafiają do pamięci podręcznej pod skrótem danych okna. Identyfikator przebiegu jest skrótem
+SHA-256 konfiguracji i danych, ziarna losowe zależą od daty i modelu, a manifest przechowuje
+wersje pakietów i skróty plików.
+
+\subsection{Testy i wydajność}
+Repozytorium zawiera ok.\ 300 testów jednostkowych i integracyjnych (m.in.\ poprawności $h$-funkcji,
+symulacji winorośli, gradientu $\CE$, ograniczeń look-through i braku zaglądania w przyszłość),
+uruchamianych automatycznie w systemie ciągłej integracji przy każdej zmianie kodu. Przebieg
+\code{7d0ff370e76f} obejmował 226 dat rebalansowania i 232 szeregi wyników. Mediana liczby
+scenariuszy wyniosła 12\,500, a limit 50\,000 osiągnięto w 0,2\% par (data, model).
+Najkosztowniejsza jest symulacja winorośli (ok.\ 30~s na model i datę), podczas gdy rozwiązanie
+pojedynczego problemu SLSQP zajmuje poniżej 0,01~s.
+
+% Rodział 4
+\chapter{Analiza i dyskusja wyników}\label{ch:wyniki}
+Prezentowane wyniki pochodzą z przebiegu \code{7d0ff370e76f} (uniwersum punktowe w czasie,
+agregacja reszt $k=5$, koszty transakcyjne 0,1\%).
+
+\section{Dopasowanie modeli zależności}
+Tabela~\ref{tab:fullsample} przedstawia dopasowanie modeli na pełnej próbie kalibracyjnej
+(59 aktywów, 3287 sesji). R-vine osiąga najniższe AIC i BIC przy 275 parametrach wobec 1711
+parametrów kopuły Gaussa, a test Vuonga rozstrzyga na jego korzyść względem każdego modelu.
+W R-vine 111 ze 171 krawędzi opisuje kopuła $t$, a 12 obrócona kopuła Gumbela, co potwierdza
+istotność zależności w ogonach. Wielowymiarowa kopuła $t$ ma $\hat\nu=21{,}1$, czyli słabą
+zależność ogonową wspólną dla wszystkich par; jej niższa wiarygodność niż kopuły Gaussa wynika
+z wyznaczenia macierzy $\rho$ przez odwrócenie $\tau$, a nie metodą największej wiarygodności.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Dopasowanie modeli zależności, próba kalibracyjna 2008--2020.}\label{tab:fullsample}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Model & $\ell$ & $p$ & AIC & BIC & $Z$ Vuonga\\
+    \midrule
+    R-vine          & 132\,371 & 275  & $-264\,192$ & $-262\,515$ & --\\
+    Gauss           & 133\,570 & 1711 & $-263\,718$ & $-253\,285$ & 10,1\\
+    $t$-Student     & 130\,491 & 1712 & $-257\,558$ & $-247\,118$ & 14,5\\
+    D-vine          & 126\,642 & 271  & $-252\,742$ & $-251\,089$ & 41,7\\
+    C-vine          & 92\,958  & 257  & $-185\,401$ & $-183\,834$ & 105,3\\
+    niezależność    & 0        & 0    & 0           & 0           & 137,7\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+W backteście R-vine wygrywa test Vuonga w każdym oknie kalibracji i jako jedyny model należy do MCS
+według log-score poza próbą w obu próbach (tabela~\ref{tab:depbt}). Lepsze dopasowanie nie przekłada
+się jednak na lepsze portfele: najniższą średnią rangę $\CE$ ma C-vine, który jest najgorzej
+dopasowanym modelem parametrycznym. Prognozy oparte na kopule niezależności nie przechodzą testów
+VaR, co potwierdza konieczność modelowania zależności przy prognozowaniu ryzyka.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Ocena modeli zależności w backteście: średni log-score poza próbą na dzień, odsetek
+  szeregów bez odrzucenia w teście Kupca (5\%) oraz średnia pozycja $\CE$ portfeli (1 -- najlepsza).}
+  \label{tab:depbt}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    & \multicolumn{3}{c}{kalibracja} & \multicolumn{3}{c}{hold-out}\\
+    \cmidrule(lr){2-4}\cmidrule(lr){5-7}
+    Model & LS & Kupiec & śr. pozycja $\CE$ & LS & Kupiec & śr. pozycja $\CE$\\
+    \midrule
+    R-vine       & 58,4 & 44\% & 4,44 & 76,0 & 78\% & 4,66\\
+    C-vine       & 35,2 & 41\% & 3,06 & 40,0 & 44\% & 1,81\\
+    D-vine       & 55,6 & 0\%  & 4,97 & 72,3 & 38\% & 5,06\\
+    Gauss        & 39,7 & 84\% & 3,88 & 73,9 & 94\% & 3,44\\
+    $t$-Student  & 44,0 & 88\% & 3,84 & 43,1 & 88\% & 4,41\\
+    niezależność & 0,0  & 0\%  & 4,62 & 0,0  & 0\%  & 3,59\\
+    empiryczna   & --   & 81\% & 3,19 & --   & 97\% & 5,03\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Struktura portfela}
+Rysunek~\ref{fig:sklad} przedstawia średni skład portfela strategii głównej (R-vine $\times$
+\code{ce\_dep}). Wraz ze spadkiem $\gamma$ rośnie udział akcji: łączna waga SF1 i SF2 wynosi ok.\
+38\% w P1 i 87\% w P5 w próbie hold-out, a obligacje oszczędnościowe SF10 (20\% w P1) znikają
+z portfeli P4--P5. Średnia liczba sub-funduszy o wadze powyżej 1\% spada z 7,1 (P1) do 2,4 (P5).
+Sub-fundusze obligacji USA (SF5, SF6) i rynków rozwiniętych ex-USA (SF3) mają w hold-out wagi
+bliskie zera we wszystkich profilach.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{portfolio_W_mean.png}
+  \caption{Średnie wagi sub-funduszy $W_k$, R-vine $\times$ \code{ce\_dep}.}\label{fig:sklad}
+\end{figure}
+
+Koncentrację portfela wyznaczają limity. W profilach P4--P5 największa ekspozycja look-through
+leży na limicie $c_{LT}$ w 91--94\% dat, wobec czego $W_k\le c_{LT}/m_k\le0{,}50$ i portfel zawiera
+2--3 sub-fundusze. W profilach P1--P3 zachodzi $c_{SF}W_{\max}<c_{LT}$, więc w 98--100\% dat aktywny
+jest limit $W_{\max}$, a mediana liczby sub-funduszy wynosi 6--8.
+
+\section{Wyniki strategii}
+Tabela~\ref{tab:ce} zestawia zrealizowany ekwiwalent pewności strategii i benchmarków.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Zrealizowany $\CE$ [\% rocznie] stóp nadwyżkowych nad WIBOR~1M, netto po kosztach.
+  Wartości strategii modelowych uśredniono po siedmiu modelach zależności. Hold-out (kalibracja).}
+  \label{tab:ce}
+  \footnotesize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    Profil & \code{ce\_dep} & \code{ce} & \code{maxret\_es} & \code{min\_es} & \code{ew}
+      & \code{mv\_hist} & \code{idx\_spx}\\
+    \midrule
+    P1 & 2,53 (1,23) & 2,31 (0,42) & 1,50 ($-0{,}16$) & 1,53 (0,27) & 3,08 (0,81) & 2,57 (0,78) & 2,49 ($-1{,}22$)\\
+    P2 & 3,96 (2,98) & 4,24 (2,31) & 2,81 (2,00) & 2,11 (1,21) & 4,09 (2,50) & 4,25 (1,73) & 5,20 (2,54)\\
+    P3 & 5,44 (4,27) & 5,94 (4,40) & 3,91 (3,29) & 2,55 (1,51) & 4,77 (3,64) & 5,61 (3,59) & 7,03 (5,03)\\
+    P4 & 5,88 (8,57) & 6,92 (8,59) & 5,82 (4,42) & 2,74 (1,62) & 5,45 (4,80) & 8,43 (5,58) & 8,88 (7,50)\\
+    P5 & 13,02 (14,26) & 13,12 (14,66) & 7,98 (5,59) & 3,00 (1,90) & 5,96 (5,69) & 11,42 (5,92) & 10,28 (9,36)\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Z tabeli wynikają następujące obserwacje.
+\begin{itemize}
+  \item \textbf{Profile agresywne.} W profilu P5 strategie \code{ce} i \code{ce\_dep} przewyższają
+    wszystkie benchmarki w obu próbach. W P4 wygrywają w kalibracji, lecz w hold-out ustępują
+    \code{mv\_hist}, \code{idx\_spx} i \code{idx\_wig20}.
+  \item \textbf{Profile ostrożne.} W P1--P3 w hold-out lepsze są portfel równych wag (P1) i indeks
+    S\&P~500 (P2--P3); w kalibracji \code{ce\_dep} wygrywa jednak z \code{ew} we wszystkich profilach.
+  \item \textbf{Kara za zależność.} $\kappa>0$ podnosi $\CE$ w P1 w obu próbach oraz w P2
+    w kalibracji, w pozostałych przypadkach go obniża. Strategie oparte na $\ES$ ustępują
+    strategiom $\CE$ we wszystkich profilach, a \code{min\_es} ma najniższe $\CE$ poza P1.
+  \item \textbf{Istotność.} MCS w hold-out obejmuje 28 z 32 szeregów w P1, 30 z 32 w P2 oraz
+    56, 46 i 49 z 60 w P3--P5. Test Ledoita--Wolfa nie odrzuca równości wskaźnika Sharpe'a
+    strategii głównej i portfela równych wag ($p=0{,}27$--$0{,}90$). Różnice między strategiami
+    są zatem statystycznie nierozróżnialne.
+\end{itemize}
+
+Najlepsze pojedyncze szeregi w hold-out dają C-vine w P1--P2 ($\CE$ 4,11 i 6,15\%) oraz kopuła
+Gaussa w P5 (18,92\% w wariancie z nakładką opcyjną). Strategia główna R-vine $\times$ \code{ce\_dep}
+osiąga w hold-out $\CE$ równe 2,50 / 3,75 / 5,44 / 3,48 / 10,92\% dla P1--P5, przy rocznej zmienności
+od 10,3\% (P1) do 29,5\% (P5) i maksymalnym obsunięciu od 15,3\% do 49,9\%. Krzywe majątku
+(rys.~\ref{fig:majatek}) pokazują, że różnice kumulują się głównie w okresach kryzysowych (2008,
+2022), w których strategie o wysokiej ekspozycji akcyjnej ponoszą największe straty.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.92\textwidth,height=.5\textheight,keepaspectratio]{wealth_drawdown.png}
+  \caption{Majątek netto w PLN i obsunięcia: R-vine $\times$ strategie oraz benchmarki;
+  linia przerywana oznacza początek hold-out.}\label{fig:majatek}
+\end{figure}
+
+\section{Trafność prognoz ryzyka}
+Prognozy $\VaR$ i $\ES$ na poziomie 97,5\% systematycznie niedoszacowują ryzyka
+(tabela~\ref{tab:vartest}). W kalibracji obserwowano średnio 14,5 przekroczenia VaR wobec 3,9
+oczekiwanych, przy silnym skupieniu w 2008~r.; w hold-out 6,1 wobec 1,7, z czego ok.\ połowa
+przypadła na 2022~r. (rys.~\ref{fig:es}). Przy 69 obserwacjach miesięcznych oczekiwana liczba
+przekroczeń jest jednak mała, a moc testów niska.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Testy VaR/ES dla szeregów modelowych: odsetek szeregów bez odrzucenia na poziomie 5\%.}
+  \label{tab:vartest}
+  \begin{tabular}{lrrrrrrrr}
+    \toprule
+    Próba & $T$ & oczek. & śr.\ przekr. & Kupiec & Christoffersen & $Z_2$ & DE uc & DE cc(5)\\
+    \midrule
+    kalibracja & 156 & 3,9 & 14,5 & 48\% & 48\% & 33\% & 38\% & 25\%\\
+    hold-out   & 69  & 1,7 & 6,1  & 62\% & 72\% & 60\% & 60\% & 37\%\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.88\textwidth,height=.45\textheight,keepaspectratio]{es_vs_losses.png}
+  \caption{Prognozy VaR i ES ex ante a zrealizowane miesięczne straty, R-vine $\times$
+  \code{ce\_dep}; kolorem czerwonym zaznaczono przekroczenia VaR.}\label{fig:es}
+\end{figure}
+
+Wniosek potwierdzają oszacowania ex post (tabela~\ref{tab:esmc}): wszystkie metody dają $\ES$ wyższe
+niż średnia prognoza ex ante, a FHS przewyższa ją o 40--90\%. Przyczyną jest m.in.\ agregacja reszt,
+która zbliża rozkład sum do normalnego i osłabia oszacowaną zależność w ogonach, oraz założenie
+stałej w czasie kopuły w oknie pięcioletnim.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Miesięczne $\ES_{97{,}5\%}$ [\%] strategii głównej R-vine $\times$ \code{ce\_dep},
+  próba hold-out.}\label{tab:esmc}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Metoda & P1 & P2 & P3 & P4 & P5\\
+    \midrule
+    prognoza ex ante (średnia)      & 5,11 & 5,37 & 6,35 & 9,92  & 14,23\\
+    historyczne (69 mies.)          & 5,38 & 6,35 & 8,07 & 14,00 & 18,07\\
+    MC wielowymiarowe (R-vine)      & 5,74 & 6,37 & 8,60 & 10,91 & 15,47\\
+    bootstrap stacjonarny           & 7,27 & 8,02 & 9,30 & 15,17 & 18,41\\
+    FHS                             & 9,65 & 10,14 & 11,30 & 17,13 & 20,10\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Analiza wrażliwości}
+Analizę wrażliwości przeprowadzono wyłącznie na próbie kalibracyjnej, przy tych samych scenariuszach
+(tabela~\ref{tab:kappa}). Zwiększanie $\kappa$ podnosi $\CE$ w profilach P1--P3 (optimum na brzegu
+siatki, $\kappa=2$), a obniża w P4--P5, w których optymalne jest $\kappa\le0{,}05$. Zastąpienie
+$\Lambda(q)$ macierzą korelacji Spearmana lub zmiana $q$ na 0,10 zmienia średni $\CE$ o mniej niż
+0,4~p.p. Wykonanie transakcji w dniu decyzji (bez opóźnienia) podnosi $\CE$ o 0,5--1,1~p.p.,
+co wskazuje na koszt jednodniowego opóźnienia przy dużej zmienności.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Średni $\CE$ [\% rocznie] strategii \code{ce\_dep} w zależności od $\kappa$, kalibracja.}
+  \label{tab:kappa}
+  \begin{tabular}{lrrrrrrrr}
+    \toprule
+    Profil & $\kappa=0$ & 0,05 & 0,15 & 0,35 & 0,6 & 1 & 2 & $\kappa$ wyjściowe\\
+    \midrule
+    P1 & 0,42  & 0,53  & 0,66  & 0,87  & 1,07  & 1,23  & 1,47 & 1\\
+    P2 & 2,31  & 2,34  & 2,37  & 2,63  & 2,98  & 3,27  & 3,44 & 0,6\\
+    P3 & 4,40  & 4,40  & 4,38  & 4,27  & 4,52  & 4,77  & 5,01 & 0,35\\
+    P4 & 8,59  & 8,69  & 8,57  & 8,45  & 8,42  & 7,97  & 6,93 & 0,15\\
+    P5 & 14,66 & 14,26 & 13,66 & 13,46 & 13,11 & 11,91 & 8,22 & 0,05\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Rozszerzenie: nakładka opcyjna}
+W ramach rozszerzenia zbudowano moduł wyceniający w każdej dacie hipotetyczne europejskie opcje
+bliskie ATM na instrumenty SF1--SF9 modelem Blacka--Scholesa--Mertona, ze zmiennością implikowaną
+odtwarzaną jako $\hat\sigma_{\text{GARCH}}\cdot m_t$, gdzie $m_t=\mathrm{VIX}_t/\hat\sigma_{\text{SPX},t}$
+ograniczono od góry kwantylem 95\% jego historii. Pozycje opcyjne wybierano programem liniowym
+$\max\E[R]-\lambda\,\mathrm{CVaR}$ na scenariuszach, a warianty sub-funduszy z nakładką wchodziły
+jako dodatkowe kolumny poziomu~2 dla profili P3--P5. Wycenę zweryfikowano replikacją indeksów Cboe
+BXM i PPUT. W hold-out nakładka zmienia średni $\CE$ strategii \code{ce} o $+0{,}1$ do $+0{,}2$~p.p.,
+a strategii \code{ce\_dep} o $-0{,}1$ do $+0{,}3$~p.p.; w kalibracji przyrost wynosi do 1,1~p.p.
+Ponieważ opcje na większość instrumentów nie są notowane, wyniki te mają charakter modelowy.
+
+\section{Dyskusja i ograniczenia}\label{sec:dyskusja}
+Wyniki wskazują, że trzy kryteria oceny modelu zależności -- dopasowanie statystyczne, trafność
+prognozy ryzyka i wynik portfela -- mierzą różne aspekty jego działania i nie muszą prowadzić do
+zgodnego rankingu. Najlepiej dopasowany R-vine nie daje najlepszych portfeli, a kopuły Gaussa
+i empiryczna częściej przechodzą testy VaR. Wynik portfela zależy przede wszystkim od oczekiwań
+potencjalnego inwestora, który w zależności od awersji do ryzyka oraz preferencji osobistych może
+premiować różne cechy portfela.
+
+Do najważniejszych ograniczeń badania należą:
+\begin{itemize}
+  \item \textbf{Asynchroniczność notowań.} Agregacja reszt ogranicza, lecz nie usuwa zniekształceń
+    dziennej zależności między rynkami polskim i amerykańskim.
+  \item \textbf{Obciążenie przeżywalnością.} Pule kandydatów w uniwersum punktowym obejmują tylko
+    spółki notowane obecnie, a ranking według wartości obrotu jedynie przybliża wielkość spółki.
+  \item \textbf{Heurystyka dwupoziomowa.} Dekompozycja nie zapewnia optimum łącznego względem
+    ekspozycji look-through.
+  \item \textbf{Oczekiwane stopy zwrotu.} Wynikają ze stałych modelu AR(1) w oknie i są obarczone
+    dużym błędem; w okresach wysokiej zmienności $\E[R]$ scenariuszy rośnie wskutek wypukłości
+    funkcji wykładniczej.
+  \item \textbf{Stała kopuła w oknie.} Zmienność warunkowa pochodzi wyłącznie z marginesów, a
+    struktura zależności nie reaguje na zmianę reżimu rynkowego.
+  \item \textbf{Krótka próba hold-out.} 69 obserwacji miesięcznych i niska moc testów utrudniają
+    rozstrzygnięcia. Limity $W_{\max}$ w P1--P3 dobrano po wglądzie w wyniki wcześniejszego
+    przebiegu obejmującego hold-out, zatem ocena w tej próbie ma charakter opisowy.
+  \item \textbf{Obligacje SF10.} Indeks odzwierciedla rolowaną pozycję jednego rocznika, a nie
+    serię bieżącą, a prognoza stopy z 21 sesji pomija zmianę oprocentowania w nowym okresie odsetkowym.
+\end{itemize}
+
+% Rodział 5
+\chapter{Podsumowanie i wnioski}\label{ch:podsumowanie}
+W ramach projektu zbudowano kompletny, odtwarzalny system analizy ryzyka i alokacji
+wielosegmentowego funduszu, obejmujący przygotowanie danych, modele brzegowe i siedem modeli
+zależności, symulację Monte Carlo z kontrolą błędu, dwupoziomową optymalizację z ograniczeniami
+koncentracji oraz kroczący backtest z rygorystycznym rozdzieleniem prób. Najważniejsze wnioski są
+następujące.
+\begin{enumerate}
+  \item \textbf{Dopasowanie.} R-vine najlepiej opisuje strukturę zależności według BIC, testu
+    Vuonga i log-score poza próbą; dominującą rodziną kopuł parowych jest kopuła $t$.
+  \item \textbf{Alokacja.} Lepsze dopasowanie kopuły nie przekłada się na lepsze portfele.
+    Strategie maksymalizujące ekwiwalent pewności przewyższają benchmarki w profilu agresywnym,
+    natomiast w profilach ostrożnych w hold-out ustępują portfelowi równych wag i indeksowi
+    S\&P~500. Różnice nie są statystycznie istotne.
+  \item \textbf{Kara za zależność.} Kara za wspólne spadki poprawia wyniki inwestora o wysokiej
+    awersji do ryzyka (P1), a dla profili agresywnych jest niekorzystna.
+  \item \textbf{Ryzyko.} Prognozy VaR i ES na poziomie 97,5\% niedoszacowują ryzyka: liczba
+    przekroczeń VaR jest 3,5--4 razy wyższa od oczekiwanej, a ES ex post przewyższa prognozy.
+\end{enumerate}
+
+Kierunki dalszych prac obejmują: kopuły o parametrach zmiennych w czasie lub przełączające reżimy,
+estymację kopuł na danych synchronicznych (np.\ ceny z tej samej chwili), odporniejsze prognozy
+oczekiwanych stóp zwrotu (np.\ shrinkage lub podejście Blacka--Littermana), łączną optymalizację
+względem ekspozycji look-through oraz udostępnienie wyników w interfejsie aplikacji z ankietą
+profilującą inwestora.
+
+\paragraph{Dostępność.} Kod źródłowy, konfiguracja, dokumentacja i wyniki przebiegu są dostępne
+w repozytorium \url{https://github.com/michalmarchwiak/bsc-project} (rewizja \code{1c928d6}).
+
+
+% Bibliografia
+\bibliographystyle{plain}
+\bibliography{bibliografia}
+\end{document}
