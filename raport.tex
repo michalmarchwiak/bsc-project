@@ -82,7 +82,10 @@ od awersji do ryzyka. Metodę zweryfikowano w kroczącym backteście 2008--2026 
 obejmującą 69 miesięcy. R-vine najlepiej opisuje dane według BIC, testu Vuonga i log-score poza
 próbą, lecz nie prowadzi do najlepszych portfeli. Przewaga strategii opartych na ekwiwalencie
 pewności nad benchmarkami ogranicza się do profili o niskiej awersji do ryzyka i nie jest
-statystycznie istotna. Prognozy VaR i ES na poziomie 97,5\% systematycznie niedoszacowują ryzyka.
+statystycznie istotna. Prognozy VaR i ES na poziomie 97,5\% wyznaczane ze scenariuszy służących do
+alokacji systematycznie niedoszacowują ryzyka. Osobny generator prognoz, losujący bloki dziennych
+reszt warunkowo względem stanu rynku, obniża odsetek przekroczeń VaR z ok.\ 9\% do 4,6\% w kalibracji
+i 2,7\% w hold-out.
 
 \medskip
 \noindent\textbf{Słowa kluczowe:} kopuły winoroślowe, GJR-GARCH, expected shortfall, ekwiwalent
@@ -234,10 +237,11 @@ wykonywanego w każdej dacie rebalansowania.
     \node[box,right=of a] (b) {marginesy GJR-GARCH};
     \node[box,right=of b] (c) {pseudo-obserwacje, 7 kopuł};
     \node[box,right=of c] (d) {scenariusze MC, $H=21$};
-    \node[box,right=of d] (e) {optymalizacja wag, prognozy ryzyka};
+    \node[box,right=of d] (e) {optymalizacja wag};
     \foreach \x/\y in {a/b,b/c,c/d,d/e}\draw[->] (\x)--(\y);
   \end{tikzpicture}
-  \caption{Krok modelowy w dacie rebalansowania $t$.}\label{fig:schemat}
+  \caption{Krok modelowy w dacie rebalansowania $t$. Prognozy ryzyka dobranych portfeli wyznacza
+  osobny generator (podrozdział~\ref{sec:prognozy}).}\label{fig:schemat}
 \end{figure}
 
 \subsection{Estymacja rozkładów brzegowych}
@@ -310,6 +314,34 @@ warunku $\frac{\mathrm{SE}(\hat{\ES})}{|\hat{\ES}|}\le 0{,}02$ dla portfeli kont
 \end{equation}
 Symulowane innowacje ograniczono do $2\max_t|\hat\varepsilon_t|$ z okna, co zapobiega niestabilności
 rekursji przy rozkładach o $\eta<4$.
+
+\subsection{Prognozy VaR i ES}\label{sec:prognozy}
+Scenariusze z kopuł estymowanych na sumach 5-dniowych reszt służą wyłącznie do wyznaczania wag.
+Prognozy $\VaR$ i $\ES$ już dobranych portfeli wyznacza osobny generator, wspólny dla wszystkich
+modeli zależności, strategii i benchmarków. Generator losuje bloki $b=5$ kolejnych wierszy dziennego
+panelu pseudo-obserwacji $\hat U_1,\dots,\hat U_n\in(0,1)^d$ (bootstrap blokowy~\cite{kunsch1989}).
+Zachowuje to wspólne ruchy aktywów w danej sesji oraz kolejność szoków wewnątrz bloku. Ścieżkę
+$H=21$ sesji tworzy $\lceil H/b\rceil$ bloków przyciętych do $H$ wierszy, przetwarzanych dalej
+krokami (2)--(4) z poprzedniego podrozdziału. Blok rozpoczyna się w sesji
+$s\in\mathcal S=\{2,\dots,n-b+1\}$.
+
+Pierwszy blok jest warunkowany stanem stresu ostatniej sesji okna. Niech
+$\bar z_t=\frac1d\sum_{i=1}^d\hat z_{i,t}$ oznacza średnią standaryzowanych reszt i
+$S_t=\ind\{\bar z_t\le\hat q_{0{,}2}(\bar z)\}$, gdzie $\hat q_{0{,}2}$ jest kwantylem empirycznym
+z okna. Początek pierwszego bloku losowany jest równomiernie ze zbioru
+$\{s\in\mathcal S\colon S_{s-1}=S_n\}$, a przy jego braku z $\mathcal S$. Kolejne bloki losowane są
+równomiernie z $\mathcal S$.
+
+Wariant domyślny uwzględnia dodatkowo reżim zmienności. Niech $v_t$ oznacza odchylenie standardowe
+z 21 sesji średniej dziennej log-stopy instrumentów stochastycznych (bez kursu USD/PLN). Jeżeli
+$v_n\ge\hat q_{0{,}8}(v)$, każdy blok po pierwszym z prawdopodobieństwem $\tfrac12$ rozpoczyna się
+w sesji ze zbioru $\{s\in\mathcal S\colon v_{s-1}\ge\hat q_{0{,}8}(v)\}$. Wszystkie wielkości
+wyznaczane są wyłącznie z danych okna estymacji.
+
+Liczba scenariuszy jest stała i wynosi $N=10\,000$ na datę. Portfele z nakładką opcyjną wycenia się
+na tych samych scenariuszach, z wypłatami opcji i finansowaniem premii według pozycji ustalonych przy
+alokacji. Przy tej metodzie różnice trafności prognoz między modelami zależności wynikają wyłącznie
+z różnic składu portfeli, a nie z samych kopuł.
 
 \subsection{Kara za zależność w dolnym ogonie}
 Z pseudo-obserwacji scenariuszy $V_{s,i}=\operatorname{rank}(R_{s,i})/(N+1)$ wyznaczono macierz
@@ -487,6 +519,15 @@ przeprowadzono testy: Kupca~\cite{kupiec1995}, Christoffersena~\cite{christoffer
 wyznaczonymi symulacyjnie oraz testy Du i Escanciano~\cite{du2017} oparte na transformacie
 $H_t=(u_t-\alpha)\ind\{u_t\ge\alpha\}/(1-\alpha)$ wartości $u_t=\hat F_t(L_t)$.
 
+Metody prognozowania porównano ponadto średnimi wartościami funkcji punktujących (niższa wartość
+oznacza lepszą prognozę): kwantylowej $S_Q(q,L)=(\alpha-\ind\{L<q\})(L-q)$, ściśle zgodnej dla
+$\VaR$, oraz funkcji FZ0~\cite{fissler2016,patton2019}, ściśle zgodnej dla pary $(\VaR,\ES)$,
+\begin{equation}
+  S_{\mathrm{FZ0}}(q,e,L)=\frac{\ind\{L>q\}\,(L-q)}{(1-\alpha)\,e}+\frac qe+\ln e-1,\qquad e>0 .
+\end{equation}
+Ponieważ $S_{\mathrm{FZ0}}$ wymaga $e>0$, średnie liczono na prognozach z dodatnim $\ES$ we wszystkich
+porównywanych metodach.
+
 Prognozy $\ES$ porównano z oszacowaniami ex post uzyskanymi na zrealizowanych dziennych stopach
 netto: filtrowaną symulacją historyczną (FHS)~\cite{barone1999}, bootstrapem
 stacjonarnym~\cite{politis1994} z długością bloku według Politisa i White'a~\cite{politis2004}
@@ -521,7 +562,8 @@ Projekt zrealizowano w języku Python jako pakiet \code{pf} korzystający z bibl
     \code{pf.universe} & skład sub-funduszy punktowo w czasie (ranking obrotów)\\
     \code{pf.models} & marginesy GARCH, kopuły parowe z $h$-funkcjami i ich odwrotnościami, R-, C-
       i D-vine, wspólny interfejs modeli zależności, kryteria dopasowania\\
-    \code{pf.sim} & scenariusze z adaptacyjną liczbą symulacji i wspólnymi liczbami losowymi\\
+    \code{pf.sim} & scenariusze z adaptacyjną liczbą symulacji i wspólnymi liczbami losowymi,
+      bootstrap blokowy reszt warunkowany stanem rynku\\
     \code{pf.opt} & ekwiwalent pewności i gradient, kara za zależność, optymalizacja dwupoziomowa,
       LP Rockafellara--Uryaseva, model średnia--wariancja\\
     \code{pf.backtest} & harmonogram i okna, krok daty, realizacja stóp i koszty, testy VaR/ES,
@@ -540,7 +582,8 @@ odwrotności $h$-funkcji kopuły Gumbela, wyznaczanej metodą Newtona.
 \subsection{Potok obliczeń i odtwarzalność}
 Obliczenia uruchamiane są sekwencją skryptów: import i przetworzenie danych, estymacja modeli na
 pełnej próbie kalibracyjnej, nakładka opcyjna, backtest (osobno kalibracja i hold-out), konsolidacja,
-MC ex post i ranking. Potok jest przyrostowy i wznawialny: wyniki każdej daty są zapisywane osobno,
+MC ex post i ranking. Osobny skrypt porównuje metody prognoz ryzyka na zapisanych wagach przebiegu.
+Potok jest przyrostowy i wznawialny: wyniki każdej daty są zapisywane osobno,
 a modele trafiają do pamięci podręcznej pod skrótem danych okna. Identyfikator przebiegu jest skrótem
 SHA-256 konfiguracji i danych, ziarna losowe zależą od daty i modelu, a manifest przechowuje
 wersje pakietów i skróty plików.
@@ -588,8 +631,10 @@ z wyznaczenia macierzy $\rho$ przez odwrócenie $\tau$, a nie metodą największ
 W backteście R-vine wygrywa test Vuonga w każdym oknie kalibracji i jako jedyny model należy do MCS
 według log-score poza próbą w obu próbach (tabela~\ref{tab:depbt}). Lepsze dopasowanie nie przekłada
 się jednak na lepsze portfele: najniższą średnią rangę $\CE$ ma C-vine, który jest najgorzej
-dopasowanym modelem parametrycznym. Prognozy oparte na kopule niezależności nie przechodzą testów
-VaR, co potwierdza konieczność modelowania zależności przy prognozowaniu ryzyka.
+dopasowanym modelem parametrycznym. Prognozy wyznaczane ze scenariuszy kopuły niezależności nie
+przechodzą testów VaR, co potwierdza konieczność modelowania zależności przy prognozowaniu ryzyka.
+Kolumny Kupiec w tabeli~\ref{tab:depbt} dotyczą prognoz ze scenariuszy alokacyjnych danego modelu;
+w metodzie z podrozdziału~\ref{sec:prognozy} wszystkie modele korzystają z jednego generatora.
 
 \begin{table}[H]
   \centering\small
@@ -686,7 +731,8 @@ od 10,3\% (P1) do 29,5\% (P5) i maksymalnym obsunięciu od 15,3\% do 49,9\%. Krz
 \end{figure}
 
 \section{Trafność prognoz ryzyka}
-Prognozy $\VaR$ i $\ES$ na poziomie 97,5\% systematycznie niedoszacowują ryzyka
+Prognozy $\VaR$ i $\ES$ na poziomie 97,5\% wyznaczane ze scenariuszy alokacyjnych (przebieg
+\code{7d0ff370e76f}) systematycznie niedoszacowują ryzyka
 (tabela~\ref{tab:vartest}). W kalibracji obserwowano średnio 14,5 przekroczenia VaR wobec 3,9
 oczekiwanych, przy silnym skupieniu w 2008~r.; w hold-out 6,1 wobec 1,7, z czego ok.\ połowa
 przypadła na 2022~r. (rys.~\ref{fig:es}). Przy 69 obserwacjach miesięcznych oczekiwana liczba
@@ -694,7 +740,8 @@ przekroczeń jest jednak mała, a moc testów niska.
 
 \begin{table}[H]
   \centering\small
-  \caption{Testy VaR/ES dla szeregów modelowych: odsetek szeregów bez odrzucenia na poziomie 5\%.}
+  \caption{Testy VaR/ES dla szeregów modelowych, prognozy ze scenariuszy alokacyjnych: odsetek
+  szeregów bez odrzucenia na poziomie 5\%.}
   \label{tab:vartest}
   \begin{tabular}{lrrrrrrrr}
     \toprule
@@ -709,24 +756,25 @@ przekroczeń jest jednak mała, a moc testów niska.
 \begin{figure}[H]
   \centering
   \includegraphics[width=.88\textwidth,height=.45\textheight,keepaspectratio]{es_vs_losses.png}
-  \caption{Prognozy VaR i ES ex ante a zrealizowane miesięczne straty, R-vine $\times$
-  \code{ce\_dep}; kolorem czerwonym zaznaczono przekroczenia VaR.}\label{fig:es}
+  \caption{Prognozy VaR i ES ex ante ze scenariuszy alokacyjnych a zrealizowane miesięczne straty,
+  R-vine $\times$ \code{ce\_dep}; kolorem czerwonym zaznaczono przekroczenia VaR.}\label{fig:es}
 \end{figure}
 
 Wniosek potwierdzają oszacowania ex post (tabela~\ref{tab:esmc}): wszystkie metody dają $\ES$ wyższe
-niż średnia prognoza ex ante, a FHS przewyższa ją o 40--90\%. Przyczyną jest m.in.\ agregacja reszt,
+niż średnia prognoza ze scenariuszy alokacyjnych, a FHS przewyższa ją o 40--90\%. Przyczyną jest m.in.\ agregacja reszt,
 która zbliża rozkład sum do normalnego i osłabia oszacowaną zależność w ogonach, oraz założenie
 stałej w czasie kopuły w oknie pięcioletnim.
 
 \begin{table}[H]
   \centering\small
-  \caption{Miesięczne $\ES_{97{,}5\%}$ [\%] strategii głównej R-vine $\times$ \code{ce\_dep},
+  \caption{Miesięczne $\ES_{97{,}5\%}$ [\%] (prognozy ex ante -- średnie) strategii głównej R-vine $\times$ \code{ce\_dep},
   próba hold-out.}\label{tab:esmc}
   \begin{tabular}{lrrrrr}
     \toprule
     Metoda & P1 & P2 & P3 & P4 & P5\\
     \midrule
-    prognoza ex ante (średnia)      & 5,11 & 5,37 & 6,35 & 9,92  & 14,23\\
+    prognoza ex ante, scenariusze alokacyjne & 5,11 & 5,37 & 6,35 & 9,92  & 14,23\\
+    prognoza ex ante, bloki i reżim  & 7,28 & 7,62 & 8,80 & 12,33 & 15,81\\
     historyczne (69 mies.)          & 5,38 & 6,35 & 8,07 & 14,00 & 18,07\\
     MC wielowymiarowe (R-vine)      & 5,74 & 6,37 & 8,60 & 10,91 & 15,47\\
     bootstrap stacjonarny           & 7,27 & 8,02 & 9,30 & 15,17 & 18,41\\
@@ -734,6 +782,46 @@ stałej w czasie kopuły w oknie pięcioletnim.
     \bottomrule
   \end{tabular}
 \end{table}
+
+Metodę z podrozdziału~\ref{sec:prognozy} oceniono na zapisanych wagach i pozycjach opcyjnych
+przebiegu \code{7d0ff370e76f}, bez ponownego wyznaczania alokacji, przy 1000 scenariuszy na datę
+(tabela~\ref{tab:vartest2}). Porównano trzy metody: dotychczasowe prognozy ze scenariuszy
+alokacyjnych, bloki warunkowane stanem stresu oraz bloki z dodatkowym reżimem zmienności.
+Testy $Z_2$ i Du--Escanciano wymagają pełnego rozkładu prognozy i nie zostały przeliczone.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Trafność prognoz VaR/ES szeregów modelowych dla trzech metod: odsetek przekroczeń,
+  średnia liczba przekroczeń na szereg, odsetek szeregów bez odrzucenia na poziomie 5\% oraz
+  średnie wartości funkcji punktujących ($\bar S_Q$ w $10^{-3}$).}\label{tab:vartest2}
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    Próba & Metoda & przekr. & śr.\ przekr. & Kupiec & Christoffersen & $\bar S_Q$ & $\bar S_{\mathrm{FZ0}}$\\
+    \midrule
+    kalibracja & scenariusze alokacyjne & 9,27\% & 14,5 & 48\% & 48\% & 2,99 & 19,26\\
+    $T=156$, oczek.\ 3,9 & bloki            & 4,63\% & 7,2  & 90\% & 92\% & 2,25 & $-2{,}67$\\
+               & bloki i reżim          & 4,61\% & 7,2  & 90\% & 92\% & 2,25 & $-2{,}67$\\
+    \midrule
+    hold-out   & scenariusze alokacyjne & 8,86\% & 6,1  & 62\% & 72\% & 2,92 & 3,21\\
+    $T=69$, oczek.\ 1,7 & bloki             & 3,69\% & 2,5  & 97\% & 97\% & 2,20 & $-2{,}70$\\
+               & bloki i reżim          & 2,74\% & 1,9  & 97\% & 97\% & 2,11 & $-2{,}71$\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Losowanie bloków dziennych reszt podnosi prognozy: mediana ilorazu nowego i dotychczasowego $\ES$
+wynosi 1,17 w kalibracji i 1,29 w hold-out. Odsetek przekroczeń spada mniej więcej o połowę,
+a obie funkcje punktujące wskazują nowe metody w obu próbach. Średnie prognozy $\ES$ strategii
+głównej w hold-out (tabela~\ref{tab:esmc}) przewyższają w P1--P3 oszacowania historyczne i z MC
+wielowymiarowego, lecz pozostają niższe od FHS, a w P4--P5 także od $\ES$ historycznego. W kalibracji odsetek przekroczeń
+pozostaje jednak blisko dwukrotnie wyższy od nominalnego 2,5\%, z największymi wartościami
+w 2008~r.\ (16,7\%) i 2015~r.\ (14,5\%). Reżim zmienności zmienia wyniki tylko w datach z wysoką
+zmiennością na koniec okna (30 ze 156 miesięcy kalibracji i 16 z 69 miesięcy hold-out). W kalibracji
+nie poprawia trafności, a w hold-out obniża odsetek przekroczeń z 3,7\% do 2,7\%; cała różnica
+przypada na 2022~r. Część przekroczeń nie oznacza straty: dla 36--45\% prognoz strategii \code{min\_es\_ov}
+$\VaR$ jest ujemny, a zrealizowana dodatnia stopa niższa od prognozowanej daje przekroczenie.
+Przypada na nie 417 z 1611 przekroczeń w kalibracji i 184 z 424 w hold-out. Bez tej strategii
+odsetek przekroczeń wynosi 3,5\% w kalibracji i 1,5\% w hold-out.
 
 \section{Analiza wrażliwości}
 Analizę wrażliwości przeprowadzono wyłącznie na próbie kalibracyjnej, przy tych samych scenariuszach
@@ -774,8 +862,11 @@ Ponieważ opcje na większość instrumentów nie są notowane, wyniki te mają 
 \section{Dyskusja i ograniczenia}\label{sec:dyskusja}
 Wyniki wskazują, że trzy kryteria oceny modelu zależności -- dopasowanie statystyczne, trafność
 prognozy ryzyka i wynik portfela -- mierzą różne aspekty jego działania i nie muszą prowadzić do
-zgodnego rankingu. Najlepiej dopasowany R-vine nie daje najlepszych portfeli, a kopuły Gaussa
-i empiryczna częściej przechodzą testy VaR. Wynik portfela zależy przede wszystkim od oczekiwań
+zgodnego rankingu. Najlepiej dopasowany R-vine nie daje najlepszych portfeli, a przy prognozach
+ze scenariuszy alokacyjnych kopuły Gaussa i empiryczna częściej przechodzą testy VaR. Na trafność
+prognoz ryzyka silniej niż wybór kopuły wpływa sposób generowania scenariuszy: dzienne bloki reszt
+warunkowane stanem rynku zmniejszają liczbę przekroczeń mniej więcej o połowę, przy niezmienionych
+wagach. Wynik portfela zależy przede wszystkim od oczekiwań
 potencjalnego inwestora, który w zależności od awersji do ryzyka oraz preferencji osobistych może
 premiować różne cechy portfela.
 
@@ -790,8 +881,13 @@ Do najważniejszych ograniczeń badania należą:
   \item \textbf{Oczekiwane stopy zwrotu.} Wynikają ze stałych modelu AR(1) w oknie i są obarczone
     dużym błędem; w okresach wysokiej zmienności $\E[R]$ scenariuszy rośnie wskutek wypukłości
     funkcji wykładniczej.
-  \item \textbf{Stała kopuła w oknie.} Zmienność warunkowa pochodzi wyłącznie z marginesów, a
-    struktura zależności nie reaguje na zmianę reżimu rynkowego.
+  \item \textbf{Stała kopuła w oknie.} W scenariuszach alokacyjnych zmienność warunkowa pochodzi
+    wyłącznie z marginesów, a struktura zależności nie reaguje na zmianę reżimu rynkowego.
+    W prognozach ryzyka ograniczenie to częściowo łagodzi warunkowanie bloków stanem rynku.
+  \item \textbf{Wybór metody prognoz ryzyka.} Wariant z reżimem zmienności (górny kwintyl,
+    prawdopodobieństwo $\tfrac12$) przyjęto jako domyślny po wglądzie w wyniki hold-out, a w
+    kalibracji nie różni się on od bloków bez reżimu. Jego przewaga w hold-out ma charakter opisowy.
+    Ocena nowej metody wykorzystuje 1000 scenariuszy na datę zamiast 10\,000 przyjętych w backteście.
   \item \textbf{Krótka próba hold-out.} 69 obserwacji miesięcznych i niska moc testów utrudniają
     rozstrzygnięcia. Limity $W_{\max}$ w P1--P3 dobrano po wglądzie w wyniki wcześniejszego
     przebiegu obejmującego hold-out, zatem ocena w tej próbie ma charakter opisowy.
@@ -815,8 +911,11 @@ następujące.
     S\&P~500. Różnice nie są statystycznie istotne.
   \item \textbf{Kara za zależność.} Kara za wspólne spadki poprawia wyniki inwestora o wysokiej
     awersji do ryzyka (P1), a dla profili agresywnych jest niekorzystna.
-  \item \textbf{Ryzyko.} Prognozy VaR i ES na poziomie 97,5\% niedoszacowują ryzyka: liczba
-    przekroczeń VaR jest 3,5--4 razy wyższa od oczekiwanej, a ES ex post przewyższa prognozy.
+  \item \textbf{Ryzyko.} Prognozy VaR i ES na poziomie 97,5\% wyznaczane ze scenariuszy
+    alokacyjnych niedoszacowują ryzyka: liczba przekroczeń VaR jest 3,5--4 razy wyższa od
+    oczekiwanej, a ES ex post przewyższa prognozy. Osobny generator prognoz, oparty na blokach
+    dziennych reszt warunkowanych stanem rynku, obniża odsetek przekroczeń do 4,6\% w kalibracji
+    i 2,7\% w hold-out przy nominalnym 2,5\%.
 \end{enumerate}
 
 Kierunki dalszych prac obejmują: kopuły o parametrach zmiennych w czasie lub przełączające reżimy,
@@ -826,7 +925,7 @@ względem ekspozycji look-through oraz udostępnienie wyników w interfejsie apl
 profilującą inwestora.
 
 \paragraph{Dostępność.} Kod źródłowy, konfiguracja, dokumentacja i wyniki przebiegu są dostępne
-w repozytorium \url{https://github.com/michalmarchwiak/bsc-project} (rewizja \code{1c928d6}).
+w repozytorium \url{https://github.com/michalmarchwiak/bsc-project} (rewizja \code{b4cb47c}).
 
 
 % Bibliografia
