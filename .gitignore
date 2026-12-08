@@ -18,3 +18,5 @@ artifacts/backtest/*/weights_x.parquet
 artifacts/options/dates/
 artifacts/options/cache/
 artifacts/options/portfolio/
+
+.venv/
