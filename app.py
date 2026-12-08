@@ -229,6 +229,7 @@ def show_risk(date, paths, constituents, setup, portfolios, amount):
     losses, thresholds, details = {}, [], []
     st.subheader("Ryzyko miesięczne")
     st.caption(f"{date:%d.%m.%Y} · {setup['horizon_days']} sesji · {len(paths)} scenariuszy · PLN")
+    st.caption("Prognoza brutto, przed uwzględnieniem kosztów transakcyjnych.")
 
     for name, weights in portfolios.items():
         returns = paths @ pd.Series(weights).reindex(paths.columns, fill_value=0)
@@ -450,7 +451,7 @@ def show_history():
         else:
             method = st.selectbox("Metoda prognozy na wykresie", tuple(METHODS), format_func=METHODS.get)
             lines = history[["date", "loss", f"var_{method}", f"es_{method}"]].set_axis(
-                ["Data", "Rzeczywista strata", "VaR", "ES"], axis=1,
+                ["Data", "Rzeczywista strata brutto", "VaR", "ES"], axis=1,
             ).melt(id_vars="Data", var_name="Miara", value_name="Wartość")
             chart(alt.Chart(lines).mark_line().encode(
                 x="Data:T", color="Miara:N",
@@ -460,6 +461,7 @@ def show_history():
             ).properties(height=260))
     st.caption(
         f"Archiwum {RUN}. Metody blokowe porównano na zapisanych wagach przy 1000 scenariuszy na datę. "
+        "Prognozy i rzeczywiste straty odnoszą się do stóp brutto, a wykres wartości portfela do stóp netto. "
         "Oczekiwany odsetek to 2,5%. Przekroczenie przy zysku jest możliwe, gdy prognozowany VaR jest ujemny."
     )
 
