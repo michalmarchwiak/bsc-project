@@ -229,10 +229,14 @@ def questionnaire():
         return
 
     st.header("Dobierz przykładowy portfel")
-    st.write("Odpowiedz na dwa pytania. Możesz też zawęzić inwestycje, które aplikacja weźmie pod uwagę.")
+    st.write("Odpowiedz na dwa pytania i wybierz rodzaje aktywów, które Cię interesują.")
     saved = st.session_state.get("survey_answers", {})
-    defaults = {"risk": None, "horizon": None,
-                "asset_types": list(PREFERENCE_ASSETS), "markets": list(PREFERENCE_MARKETS)}
+    defaults = {
+            "risk": None,
+            "horizon": None,
+            "asset_types": [],
+            "markets": list(PREFERENCE_MARKETS),
+    }
     for field, default in defaults.items():
         key = f"quiz_{field}"
         if key not in st.session_state:
@@ -253,14 +257,17 @@ def questionnaire():
                 format_func=lambda key: HORIZONS[key][0],
                 help="Horyzont pomaga dobrać skład. Symulacja ryzyka zawsze obejmuje 21 sesji.",
             )
-        with st.expander("Dodatkowe preferencje dotyczące inwestycji"):
-            assets = st.multiselect(
-                "Jakie rodzaje inwestycji dopuszczasz?", tuple(PREFERENCE_ASSETS),
-                key="quiz_asset_types",
-                format_func=PREFERENCE_ASSETS.__getitem__,
-            )
+        assets = st.multiselect(
+            "Jakie rodzaje aktywów Cię interesują?",
+            tuple(PREFERENCE_ASSETS),
+            key="quiz_asset_types",
+            format_func=PREFERENCE_ASSETS.__getitem__,
+            placeholder="Wybierz co najmniej jeden rodzaj aktywów",
+        )
+        with st.expander("Dodatkowe preferencje dotyczące rynków"):
             markets = st.multiselect(
-                "Jakie obszary rynku dopuszczasz?", tuple(PREFERENCE_MARKETS),
+                "Jakie obszary rynku dopuszczasz?",
+                tuple(PREFERENCE_MARKETS),
                 key="quiz_markets",
                 format_func=PREFERENCE_MARKETS.__getitem__,
                 help="Filtr dotyczy głównej ekspozycji subfunduszu. Spółki i fundusze mogą mieć aktywa w wielu krajach.",
