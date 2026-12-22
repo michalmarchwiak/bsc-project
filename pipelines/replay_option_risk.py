@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing as mp
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +14,7 @@ import pandas as pd
 from pf import ROOT, config, universe
 from pf.backtest import engine
 from pf.backtest.data import holding_sessions
+from pf.backtest.risk_tests import kupiec
 from pf.models.dependence import fit_model
 from pf.models.rvine import pseudo_observations
 from pf.options import nav, portfolio
@@ -124,6 +127,12 @@ def compare(t, forecasts, ticker_weights, fund_weights, positions, kappa, market
     return out.reset_index()
 
 
+def kupiec_pass_percent(part: pd.DataFrame, method: str, alpha: float, level: float = 0.05) -> float:
+    """Odsetek szeregów, dla których test Kupca nie odrzuca poprawnej częstości przekroczeń VaR."""
+    p_values = [kupiec(g[f"hit_{method}"].to_numpy(dtype=bool), 1 - alpha)["p_uc"] for _, g in part.groupby(KEYS)]
+    return 100 * float(np.mean(np.array(p_values) > level))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-id", default="7d0ff370e76f")
@@ -133,6 +142,7 @@ def main():
     parser.add_argument("--sample", choices=["all", "calibration", "holdout"], default="all")
     parser.add_argument("--dates", nargs="+", type=pd.Timestamp)
     parser.add_argument("--scenarios", type=int, default=10000)
+    parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--output", type=Path, default=Path("risk-replay"))
     args = parser.parse_args()
     if args.scenarios < 40:
@@ -181,17 +191,27 @@ def main():
     by_ticker = dict(tuple(tickers.groupby("date")))
     by_fund = dict(tuple(fund.groupby("date")))
 
-    rows = []
-    for i, (t, g) in enumerate(forecasts.groupby("date"), 1):
-        rows.append(compare(t, g, by_ticker[t], by_fund[t], positions.get(t, {}),
-                            options["kappa"], market, local, cfg, bcfg))
-        print(f"{i}/{len(selected)} {t.date()}", flush=True)
+    tasks = {t: (t, g, by_ticker[t], by_fund[t], positions.get(t, {}),
+                 options["kappa"], market, local, cfg, bcfg) for t, g in forecasts.groupby("date")}
+    done = {}
+    if args.jobs <= 1:
+        for i, (t, task) in enumerate(tasks.items(), 1):
+            done[t] = compare(*task)
+            print(f"{i}/{len(selected)} {t.date()}", flush=True)
+    else:
+        with ProcessPoolExecutor(max_workers=args.jobs, mp_context=mp.get_context("spawn")) as executor:
+            futures = {executor.submit(compare, *task): t for t, task in tasks.items()}
+            for i, future in enumerate(as_completed(futures), 1):
+                t = futures[future]
+                done[t] = future.result()
+                print(f"{i}/{len(selected)} {t.date()}", flush=True)
+    rows = [done[t] for t in sorted(done)]
 
     out = pd.concat(rows, ignore_index=True)
     alpha = float(cfg["rebalance"]["es_alpha"])
     summary_rows = []
     for sample, g in out.groupby("sample"):
-        groups = {"all": g, "options": g[g.strategy.str.endswith("_ov")],
+        groups = {"all": g, "models": g[g.model != "-"], "options": g[g.strategy.str.endswith("_ov")],
                   "min_es_ov": g[g.strategy == "min_es_ov"]}
         for group, part in groups.items():
             if part.empty:
@@ -210,6 +230,7 @@ def main():
                     "months": part.date.nunique(), "forecasts": len(part),
                     "hits": int(flag.sum()), "expected_hits": len(part) * (1 - alpha),
                     "rate_percent": 100 * flag.mean(),
+                    "kupiec_pass_percent": kupiec_pass_percent(part, method, alpha),
                     "mean_quantile_score": quantile_score.mean(),
                     "mean_fz0_positive_es": fz0.mean(),
                     "fz0_forecasts": len(shared),
