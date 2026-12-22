@@ -20,3 +20,16 @@ artifacts/options/cache/
 artifacts/options/portfolio/
 
 .venv/
+
+# Pełne wyniki: GitHub Releases (python -m pipelines.results_archive fetch)
+artifacts/backtest/
+artifacts/options/*
+!artifacts/options/overlay_decisions.parquet
+artifacts/subfunds_overlay_nav.parquet
+artifacts/reports/risk-replay*/forecasts.csv
+dist/
+
+# Odtwarzalne: volatility_estimators.py i data_manipulation.py
+data/processed/volatility_rolling*.csv
+figures/volatility/
+figures/log_returns/

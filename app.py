@@ -455,18 +455,14 @@ def _research_percent(fraction):
 
 @st.cache_data(show_spinner=False)
 def _research_risk_comparison(sample):
-    path = ROOT / "artifacts" / "reports" / f"risk-replay-{sample}-1000" / "forecasts.csv"
-    columns = ["model", "strategy", "profile", "date", "loss", *[f"var_{m}" for m in RESEARCH_METHODS]]
-    stored = pd.read_csv(path, sep=";", decimal=",", usecols=columns)
-    model_rows = stored.loc[stored["model"].ne("-")]
-    rates = {method: model_rows["loss"].gt(model_rows[f"var_{method}"]).mean()
-             for method in RESEARCH_METHODS}
-    return rates, model_rows["date"].nunique()
+    stored = pd.read_csv(ROOT / "artifacts" / "app" / "risk_rates.csv")
+    rows = stored.loc[stored["sample"].eq(sample)].set_index("method")
+    return rows["rate"].to_dict(), int(rows["months"].iloc[0])
 
 
 @st.cache_data(show_spinner=False)
 def _research_archive(table, filters):
-    path = ROOT / "artifacts" / "backtest" / RESEARCH_RUN_ID / f"{table}.parquet"
+    path = ROOT / "artifacts" / "app" / f"{table}.parquet"
     return pd.read_parquet(path, filters=filters)
 
 
@@ -492,7 +488,7 @@ def render_research_tab(profile_code="P3"):
         column.metric(name, _research_percent(rates[method]), border=True)
     st.caption(f"Przekroczenia VaR 97,5% w {months} miesiącach. Nominalny odsetek to 2,5%.")
     st.write("Każdą metodę sprawdzono na tych samych zapisanych portfelach modelowych. Metody blokowe przeliczono "
-             "przy 1000 scenariuszy na datę.")
+             "przy 10 000 scenariuszy na datę.")
     st.caption("Wariant z reżimem zmienności wybrano po obejrzeniu wyników okresu testowego.")
 
     st.subheader("Jak zmieniała się wartość portfeli?")
