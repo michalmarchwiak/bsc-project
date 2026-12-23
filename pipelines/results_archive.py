@@ -17,7 +17,7 @@ import requests
 from pf import ROOT
 from pf.artifacts import sha256
 
-TAG = "results-2026-12-22"
+TAG = "results-2026-12-23"
 ASSET = "bsc-results.zip"
 URL = f"https://github.com/michalmarchwiak/bsc-project/releases/download/{TAG}/{ASSET}"
 META = ROOT / "artifacts" / "results_archive.json"
@@ -31,13 +31,15 @@ PATTERNS = (
 )
 # W Gicie: wejście backtestu, od którego zależy run_id.
 KEEP_IN_GIT = {"artifacts/options/overlay_decisions.parquet"}
+# Duże pliki pośrednie, które odtwarza ``pipelines.backtest --consolidate-only``.
+SKIP_NAMES = {"daily.parquet", "daily_sf.parquet", "weights_x.parquet"}
 
 
 def pack(root: Path = ROOT, out: Path | None = None) -> Path:
     out = out or root / "dist" / ASSET
     out.parent.mkdir(parents=True, exist_ok=True)
     files = sorted({p for pattern in PATTERNS for p in root.glob(pattern)
-                    if p.relative_to(root).as_posix() not in KEEP_IN_GIT})
+                    if p.relative_to(root).as_posix() not in KEEP_IN_GIT and p.name not in SKIP_NAMES})
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in files:
             archive.write(path, path.relative_to(root).as_posix())
