@@ -24,15 +24,10 @@ Szczegóły metody i wzory: [`docs/backtest.md`](backtest.md),
 
 ## Najważniejsze wyniki
 
-**Zakres.** Alokacja, stopy i ranking pochodzą z przebiegu `7d0ff370e76f`. Jego konfiguracja różni się od bieżącej
-(`run_id` = `dd3f6223383c`) wyłącznie metodą prognoz VaR/ES (`risk_forecast`), która nie wpływa na wagi. Prognozy
-VaR/ES przeliczono metodą z bieżącej konfiguracji (10 000 scenariuszy na datę) na zapisanych wagach. Raporty `.md`
-w kolumnach testów VaR/ES zawierają jeszcze poprzednią metodę.
-
-**Uwaga: kopuły Gaussa i t.** W zapisanym przebiegu scenariusze tych dwóch modeli zawyżają ES portfeli kontrolnych
-(głównie SF5, do 4,5 raza) o ponad 30% w 92 (Gauss) i 74 (t) z 226 dat. Ponowne przeliczenie daty 2012-06-01 błędu
-nie odtwarza, a wagi R-vine się zgadzają. Średnie po modelach, MCS i miejsca w rankingu mogą się więc zmienić
-po pełnym przebiegu bieżącej konfiguracji. Strategii głównej (R-vine) i benchmarków to nie dotyczy.
+**Zakres.** Wyniki, poza tabelą prognoz ryzyka, pochodzą z przebiegu bieżącej konfiguracji (`run_id` = `dd3f6223383c`, 22–23 grudnia 2026).
+Wcześniejszy przebieg `7d0ff370e76f` zawierał błędne scenariusze kopuł Gaussa i t: w 92 i 74 z 226 dat zawyżały one ES
+portfeli kontrolnych (głównie SF5) o ponad 30%, najwyżej 4,5 raza. W bieżącym przebiegu odchylenia tych kopuł nie
+przekraczają 25%. Przyczyny błędu nie ustalono, a po ponownym przeliczeniu nie wystąpił.
 
 226 dat rebalansowania 2008-01 – 2026-10, kalibracja 156 miesięcy, hold-out 69 miesięcy (2021-01 – 2026-09),
 232 szeregi bazowe. Stopy są miesięczne, netto po kosztach 0,1% wartości transakcji. Ekwiwalent pewności (CE) liczono
@@ -42,32 +37,37 @@ CE [% rocznie]: hold-out, w nawiasie kalibracja.
 
 | profil | `ce_dep`* | `ce`* | `ce_dep_ov`* | `maxret_es`* | `min_es`* | `ew` | `mv_hist` | `idx_spx` | `idx_wig20` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| P1 (γ = 10) | 2,53 (1,23) | 2,31 (0,42) | – | 1,50 (−0,16) | 1,53 (0,27) | 3,08 (0,81) | 2,57 (0,78) | 2,49 (−1,22) | −9,54 (−25,59) |
-| P2 (γ = 7) | 3,96 (2,98) | 4,24 (2,31) | – | 2,81 (2,00) | 2,11 (1,21) | 4,09 (2,50) | 4,25 (1,73) | 5,20 (2,54) | −1,94 (−17,76) |
-| P3 (γ = 5) | 5,44 (4,27) | 5,94 (4,40) | 5,37 (5,00) | 3,91 (3,29) | 2,55 (1,51) | 4,77 (3,64) | 5,61 (3,59) | 7,03 (5,03) | 2,99 (−12,83) |
-| P4 (γ = 3) | 5,88 (8,57) | 6,92 (8,59) | 6,15 (9,04) | 5,82 (4,42) | 2,74 (1,62) | 5,45 (4,80) | 8,43 (5,58) | 8,88 (7,50) | 7,81 (−8,04) |
-| P5 (γ = 1,5) | 13,02 (14,26) | 13,12 (14,66) | 13,32 (14,75) | 7,98 (5,59) | 3,00 (1,90) | 5,96 (5,69) | 11,42 (5,92) | 10,28 (9,36) | 11,35 (−4,49) |
+| P1 (γ = 10) | 2,36 (1,14) | 2,20 (0,44) | – | 1,40 (−0,47) | 1,33 (0,28) | 3,08 (0,81) | 2,57 (0,78) | 2,49 (−1,22) | −9,54 (−25,59) |
+| P2 (γ = 7) | 3,78 (3,03) | 4,40 (2,26) | – | 2,77 (1,55) | 1,88 (1,26) | 4,09 (2,50) | 4,25 (1,73) | 5,20 (2,54) | −1,94 (−17,76) |
+| P3 (γ = 5) | 5,24 (4,24) | 6,34 (4,07) | 5,38 (4,86) | 4,11 (3,10) | 2,36 (1,65) | 4,77 (3,64) | 5,61 (3,59) | 7,03 (5,03) | 2,99 (−12,83) |
+| P4 (γ = 3) | 4,65 (8,70) | 6,08 (8,82) | 4,73 (9,09) | 6,10 (4,28) | 2,61 (1,84) | 5,45 (4,80) | 8,43 (5,58) | 8,88 (7,50) | 7,81 (−8,04) |
+| P5 (γ = 1,5) | 11,37 (14,95) | 11,48 (15,80) | 11,38 (14,73) | 8,23 (5,61) | 2,89 (2,06) | 5,96 (5,69) | 11,42 (5,92) | 10,28 (9,36) | 11,35 (−4,49) |
 
 \* Średnia po 7 modelach zależności. Warianty `_ov` (nakładka opcyjna, polityka P3) liczono dla profili P3–P5.
-Strategia główna R-vine × `ce_dep`: 2,50 / 3,75 / 5,44 / 3,48 / 10,92 w hold-out (P1–P5).
+Strategia główna R-vine × `ce_dep`: 2,49 / 3,80 / 5,39 / 3,47 / 10,90 w hold-out (P1–P5).
 
 - **Istotność:** przewaga strategii nie jest istotna statystycznie. W hold-out test Ledoita–Wolfa nie odrzuca równości
   wskaźnika Sharpe'a z `ew` dla strategii głównej w żadnym profilu (p = 0,27–0,90). Z 224 szeregów modelowych istotnie
-  różni się 8: to wyłącznie `min_es_ov` i każdy z nich jest gorszy od `ew`. Model Confidence Set obejmuje 28 i 30
-  z 32 szeregów w P1–P2 oraz 46–56 z 60 w P3–P5. Strategia główna w P4 do niego nie należy.
-- **CE vs benchmarki:** w hold-out średnie `ce` i `ce_dep` wygrywają ze wszystkimi benchmarkami tylko w P5. W P1 lepsze
-  są równe wagi, a w P2–P4 S&P 500. W kalibracji `ce_dep` wygrywa w P1, P2, P4 i P5, a w P3 przegrywa z `idx_spx`.
-- **Kara za zależność:** `ce_dep` ma wyższy CE niż `ce` w P1 w obu próbach, w P2 tylko w kalibracji, a w P3–P5 niższy.
-  Na siatce κ (kalibracja) najlepsze jest κ = 2 dla P1–P3 i κ ≤ 0,05 dla P4–P5.
+  różni się 8: to wyłącznie `min_es_ov` i każdy z nich jest gorszy od `ew`. Model Confidence Set obejmuje 27 i 28
+  z 32 szeregów w P1–P2 oraz 53–56 z 60 w P3–P5, w tym strategię główną w każdym profilu.
+- **CE vs benchmarki:** w hold-out średnie `ce_dep` nie wygrywa ze wszystkimi benchmarkami w żadnym profilu, a `ce` tylko
+  w P5, o 0,06 p.p. W P1 najlepsze są równe wagi, a w P2–P4 S&P 500. W kalibracji `ce_dep` wygrywa w P1, P2, P4 i P5,
+  a w P3 przegrywa z `idx_spx`.
+- **Kara za zależność:** `ce_dep` ma wyższy CE niż `ce` w P1 w obu próbach, w P2–P3 tylko w kalibracji, a w P4–P5 niższy
+  w obu. Na siatce κ (kalibracja) najlepsze jest κ = 2 dla P1–P3, κ = 0,05 dla P4 i κ = 0 dla P5.
 - **Koncentracja:** `ce_dep` trzyma w hold-out średnio 7,3 (P1) do 2,4 (P5) sub-funduszy, a SF1 i SF2 mają łącznie
-  38% (P1) do 88% (P5) wagi. Limit `w_max` wiąże w P1–P3 w niemal każdej dacie, a w P4–P5 w mniej niż 3% dat.
+  38% (P1) do 86% (P5) wagi. Limit `w_max` wiąże w P1–P3 w niemal każdej dacie, a w P4–P5 w mniej niż 2% dat.
 - **Nakładka opcyjna:** po ograniczeniu mnożnika (`m_cap`) różnica CE wobec wariantów bazowych `ce`, `ce_dep`
-  i `maxret_es` wynosi w hold-out od −0,1 do +0,5 p.p., a w kalibracji od +0,3 do +1,8 p.p. Wynik nie zależy już
-  od 2020-09 i 2021-01. `min_es_ov` ma w P4–P5 ujemny CE.
+  i `maxret_es` wynosi w hold-out od 0,0 do +0,9 p.p., a w kalibracji od −0,2 do +1,2 p.p. Pominięcie 2020-09
+  i 2021-01 nie zmienia tego obrazu. `min_es_ov` ma w P4–P5 ujemny CE.
 - **Modele zależności:** R-vine ma najniższe średnie BIC i jako jedyny należy do MCS według log-score w obu próbach,
-  ale dopiero piątą średnią rangę CE portfeli. Najlepszą w obu próbach ma C-vine.
+  ale średnia ranga CE jego portfeli jest dopiero czwarta w kalibracji i trzecia w hold-out. Najlepszą w obu próbach ma
+  C-vine, choć dopasowuje się wyraźnie gorzej i zaniża ryzyko SF8 (ES ok. połowy wartości z R-vine). W hold-out druga
+  jest kopuła niezależności, czyli model bez zależności.
 - **Prognozy ryzyka:** odsetek przekroczeń VaR 97,5% (szeregi modelowe, nominalnie 2,5%) i odsetek szeregów
-  bez odrzucenia w teście Kupca:
+  bez odrzucenia w teście Kupca (`replay_option_risk`: na razie wagi przebiegu `7d0ff370e76f`, przeliczenie na
+  wagach `dd3f6223383c` trwa; 10 000 scenariuszy na datę; kolumna
+  „scenariusze alokacyjne” to VaR ze scenariuszy, na których model wybierał wagi):
 
   | próba | scenariusze alokacyjne | bloki | bloki + reżim | Kupiec (bloki + reżim) |
   |---|---:|---:|---:|---:|
@@ -250,7 +250,7 @@ python -m pipelines.dependence_diagnostics --jobs 4      # → artifacts/reports
 # 4. Nakładka opcyjna (ok. 45 min) – pozycje opcyjne wymagane przez backtest (config/backtest.yaml: options_overlay)
 python -m pipelines.options_monthly --jobs 4
 
-# 5. Backtest (ok. 45 h CPU z wariantami _ov; na 4 rdzeniach ok. 11,5 h): kalibracja, zamrożenie parametrów, hold-out
+# 5. Backtest (ok. 45 h CPU z wariantami _ov; na 4 rdzeniach ok. 11,5–19 h): kalibracja, zamrożenie parametrów, hold-out
 python -m pipelines.backtest --sample calibration --jobs 4
 python -m pipelines.backtest --sample holdout --jobs 4
 python -m pipelines.backtest --consolidate-only
@@ -262,7 +262,7 @@ python -m pipelines.ranking
 
 Pojedyncze daty: `python -m pipelines.backtest --dates 2008-10-01 --no-consolidate`.
 
-Porównanie metod prognoz VaR/ES na zapisanych wagach (bez ponownej alokacji; domyślnie przebieg `7d0ff370e76f`,
+Porównanie metod prognoz VaR/ES na zapisanych wagach (bez ponownej alokacji; domyślnie przebieg `dd3f6223383c`,
 wynik w `risk-replay/forecasts.csv` i `summary.csv`):
 
 ```bash

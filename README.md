@@ -17,7 +17,8 @@ portfolios. The fund holds about 80 Polish and US instruments plus Polish saving
    69 hold-out months the Ledoit–Wolf test does not reject equal Sharpe ratios in any of the five profiles
    (p = 0.27–0.90). The S&P 500 did better than both.
 2. **A better statistical fit did not mean a better portfolio.** The R-vine has the best BIC and out-of-sample log-score,
-   yet the simpler C-vine produced better-performing portfolios on average.
+   yet the worse-fitting C-vine produced better-performing portfolios on average. In the hold-out even the independence
+   copula, which ignores dependence, ranked second.
 3. **How risk is simulated matters.** Forecasting from blocks of historical shocks cut breaches of the 97.5% VaR in the
    hold-out from 8.9% to 3.6% of portfolio-months (target: 2.5%). A volatility-regime variant reached 2.9%, but it was chosen
    after seeing the hold-out, so that figure is optimistic.

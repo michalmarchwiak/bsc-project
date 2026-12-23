@@ -73,7 +73,7 @@ PROFILE_FUND_TAGS = {
 PROFILE_BOND_SHARES = {"SF10": 3, "SF5": 2, "SF6": 1}
 
 
-RESEARCH_RUN_ID = "7d0ff370e76f"
+RESEARCH_RUN_ID = "dd3f6223383c"
 RESEARCH_SAMPLES = {
     "holdout": "Okres testowy · 2021–2026",
     "calibration": "Okres kalibracji · 2008–2020",

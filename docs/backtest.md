@@ -131,7 +131,9 @@ Skrócony test na zapisanych wagach, z eksportem CSV:
 python -m pipelines.replay_option_risk --sample holdout --dates 2022-04-01 --scenarios 2500
 python -m pipelines.replay_option_risk --sample all
 ```
-Domyślnie korzysta z przebiegu `7d0ff370e76f` (`python -m pipelines.results_archive fetch`). Porównuje zapisane prognozy,
+Domyślnie korzysta z przebiegu `dd3f6223383c` (`python -m pipelines.results_archive fetch`). Porównuje prognozy
+ze scenariuszy alokacyjnych każdego modelu (metoda `old`, symulowane ponownie z tymi samymi ziarnami; `--stored-old`
+czyta je z archiwum przebiegów sprzed `risk_forecast`),
 bloki z warunkiem po jednej sesji i wariant ze zwiększoną częstością losowania
 bloków po okresach wysokiej zmienności. Pliki `forecasts.csv` i `summary.csv`
 powstają w katalogu `risk-replay`. Test nie przelicza wag ani pozycji opcyjnych.
