@@ -18,7 +18,7 @@ import pandas as pd  # noqa: E402
 
 from pf import ROOT  # noqa: E402
 
-RUN_ID = "7d0ff370e76f"
+RUN_ID = "dd3f6223383c"
 APP_DIR = ROOT / "artifacts" / "app"
 REPLAY = ROOT / "artifacts" / "reports" / "risk-replay-10000" / "forecasts.csv"
 METHODS = ("old", "blocks1", "regime")
