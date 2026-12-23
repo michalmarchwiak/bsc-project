@@ -20,7 +20,7 @@ portfolios. The fund holds about 80 Polish and US instruments plus Polish saving
    yet the worse-fitting C-vine produced better-performing portfolios on average. In the hold-out even the independence
    copula, which ignores dependence, ranked second.
 3. **How risk is simulated matters.** Forecasting from blocks of historical shocks cut breaches of the 97.5% VaR in the
-   hold-out from 8.9% to 3.6% of portfolio-months (target: 2.5%). A volatility-regime variant reached 2.9%, but it was chosen
+   hold-out from 8.6% to 3.5% of portfolio-months (target: 2.5%). A volatility-regime variant reached 2.8%, but it was chosen
    after seeing the hold-out, so that figure is optimistic.
 
 ## App

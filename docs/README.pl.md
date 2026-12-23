@@ -24,7 +24,7 @@ Szczegóły metody i wzory: [`docs/backtest.md`](backtest.md),
 
 ## Najważniejsze wyniki
 
-**Zakres.** Wyniki, poza tabelą prognoz ryzyka, pochodzą z przebiegu bieżącej konfiguracji (`run_id` = `dd3f6223383c`, 22–23 grudnia 2026).
+**Zakres.** Wyniki pochodzą z przebiegu bieżącej konfiguracji (`run_id` = `dd3f6223383c`, 22–23 grudnia 2026).
 Wcześniejszy przebieg `7d0ff370e76f` zawierał błędne scenariusze kopuł Gaussa i t: w 92 i 74 z 226 dat zawyżały one ES
 portfeli kontrolnych (głównie SF5) o ponad 30%, najwyżej 4,5 raza. W bieżącym przebiegu odchylenia tych kopuł nie
 przekraczają 25%. Przyczyny błędu nie ustalono, a po ponownym przeliczeniu nie wystąpił.
@@ -65,14 +65,13 @@ Strategia główna R-vine × `ce_dep`: 2,49 / 3,80 / 5,39 / 3,47 / 10,90 w hold-
   C-vine, choć dopasowuje się wyraźnie gorzej i zaniża ryzyko SF8 (ES ok. połowy wartości z R-vine). W hold-out druga
   jest kopuła niezależności, czyli model bez zależności.
 - **Prognozy ryzyka:** odsetek przekroczeń VaR 97,5% (szeregi modelowe, nominalnie 2,5%) i odsetek szeregów
-  bez odrzucenia w teście Kupca (`replay_option_risk`: na razie wagi przebiegu `7d0ff370e76f`, przeliczenie na
-  wagach `dd3f6223383c` trwa; 10 000 scenariuszy na datę; kolumna
+  bez odrzucenia w teście Kupca (`replay_option_risk`, 10 000 scenariuszy na datę; kolumna
   „scenariusze alokacyjne” to VaR ze scenariuszy, na których model wybierał wagi):
 
   | próba | scenariusze alokacyjne | bloki | bloki + reżim | Kupiec (bloki + reżim) |
   |---|---:|---:|---:|---:|
-  | kalibracja | 9,27% | 4,68% | 4,70% | 92% |
-  | hold-out | 8,86% | 3,57% | 2,91% | 97% |
+  | kalibracja | 9,23% | 4,83% | 4,87% | 90% |
+  | hold-out | 8,57% | 3,48% | 2,84% | 97% |
 
   Reżim zmienności przyjęto po wglądzie w hold-out, więc jego wynik w tej próbie jest optymistyczny.
   Tabela: [`risk-replay-10000/summary.csv`](../artifacts/reports/risk-replay-10000/summary.csv).
