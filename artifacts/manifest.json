@@ -1121,5 +1121,101 @@
         "figures/backtest/es_vs_losses.png"
       ]
     }
+  },
+  "backtest/dd3f6223383c/periods": {
+    "updated_utc": "2026-12-23T04:48:18+00:00",
+    "versions": {
+      "python": "3.12.3",
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scipy": "1.18.1",
+      "pyarrow": "26.0.1",
+      "yfinance": "1.9.0",
+      "requests": "2.34.2"
+    },
+    "path": "backtest/dd3f6223383c/periods.parquet",
+    "sha256": "08f8ad1fc677d3d2ace229132da9a15b585086318a65ff361f8ffa6fefb62b53",
+    "n_rows": 113196,
+    "params": {
+      "first_date": "2008-01-02",
+      "last_date": "2026-10-01",
+      "n_dates": 226,
+      "n_series": 623,
+      "transaction_cost": 0.001,
+      "execution_lag": 1
+    }
+  },
+  "backtest/dd3f6223383c/es_mc": {
+    "updated_utc": "2026-12-23T04:54:16+00:00",
+    "versions": {
+      "python": "3.12.3",
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scipy": "1.18.1",
+      "pyarrow": "26.0.1",
+      "yfinance": "1.9.0",
+      "requests": "2.34.2"
+    },
+    "path": "backtest/dd3f6223383c/es_mc.parquet",
+    "sha256": "c534a73cbe304d70327cf72e46244a54a93d3ed35e73b533b2e4a8268558308e",
+    "n_rows": 9744,
+    "params": {
+      "expost_mc": {
+        "horizon": 21,
+        "batch": 20000,
+        "n_min": 20000,
+        "n_max": 200000,
+        "rel_se": 0.01,
+        "main_model": "rvine",
+        "main_strategy": "ce_dep"
+      }
+    }
+  },
+  "backtest/dd3f6223383c/ranking": {
+    "updated_utc": "2026-12-23T04:56:01+00:00",
+    "versions": {
+      "python": "3.12.3",
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scipy": "1.18.1",
+      "pyarrow": "26.0.1",
+      "yfinance": "1.9.0",
+      "requests": "2.34.2"
+    },
+    "path": "backtest/dd3f6223383c/ranking_holdout.parquet",
+    "sha256": "4f64262482a58d6fc6bf8ec759fa36d8b8e956b1f88fe2e0cb78434c53e9b424",
+    "params": {
+      "ranking": {
+        "mcs_size": 0.1,
+        "mcs_reps": 5000,
+        "sharpe_test": {
+          "block": 3,
+          "reps": 5000,
+          "benchmark": "-|ew|ALL|base"
+        },
+        "test_level": 0.05,
+        "composite_weights": {
+          "ce_ann": 3.0,
+          "sharpe": 1.0,
+          "sortino": 1.0,
+          "calmar": 1.0,
+          "max_dd": 1.0,
+          "omega": 1.0,
+          "starr": 1.0,
+          "turnover": 0.5
+        },
+        "es_expost_method": "fhs",
+        "main_series": {
+          "model": "rvine",
+          "strategy": "ce_dep"
+        }
+      },
+      "figures": [
+        "figures/backtest/wealth_drawdown.png",
+        "figures/backtest/composition_W.png",
+        "figures/backtest/rolling_sharpe.png",
+        "figures/backtest/es_vs_losses.png"
+      ]
+    }
   }
 }
