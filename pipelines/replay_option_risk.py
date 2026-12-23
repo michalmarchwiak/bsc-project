@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
+import multiprocessing as mp
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from pf import ROOT, config, universe
+from pf.artifacts import write_parquet
 from pf.backtest import engine
 from pf.backtest.data import holding_sessions
+from pf.backtest.risk_tests import kupiec
 from pf.models.dependence import fit_model
 from pf.models.rvine import pseudo_observations
 from pf.options import nav, portfolio
@@ -66,7 +71,26 @@ def loss_paths(G, gross, x, legs):
     return 1-paths
 
 
-def compare(t, forecasts, ticker_weights, fund_weights, positions, kappa, market, local, cfg, bcfg):
+def allocation_forecasts(t, r, sf, cfg, bcfg, target, tickers, x, legs):
+    """VaR i ES ze scenariuszy, na których model wybierał wagi (benchmarki: ``forecast_model``)."""
+    dm = engine.fit_margins_step(t, r, cfg, cache_dir=engine.CACHE_DIR, deterministic=deterministic_tickers(sf))
+    active = {k: v for k, v in sf.items() if set(v["tickers"]) & set(dm.assets)}
+    source = target.index.get_level_values("model").to_series().replace(engine.BENCH_MODEL, bcfg["forecast_model"])
+    names = list(source.unique())
+    engine.fit_models_step(dm, cfg, names)
+    keep = [i for i, ticker in enumerate(tickers) if ticker in dm.assets]
+    cols = [dm.assets.index(tickers[i]) for i in keep]
+    out = np.empty((len(target), 2))
+    for name in names:
+        rows = np.flatnonzero(source.to_numpy() == name)
+        sset = engine.simulate_model(dm, name, cfg, bcfg, active)
+        own = {key: a[rows] for key, a in legs.items() if np.any(a[rows] > 1e-12)}
+        losses = loss_paths(1 + sset.R[:, cols], portfolio.scenario_gross(sset.R, dm.assets), x[np.ix_(keep, rows)], own)
+        out[rows] = [scenarios.es_with_se(column, cfg["rebalance"]["es_alpha"])[:2] for column in losses.T]
+    return out
+
+
+def compare(t, forecasts, ticker_weights, fund_weights, positions, kappa, market, local, cfg, bcfg, allocation=None):
     target = forecasts.set_index(KEYS).sort_index()
     r, sf, target, tickers, x, legs = exposure(
         t, target, ticker_weights, fund_weights, positions, kappa, market)
@@ -97,6 +121,10 @@ def compare(t, forecasts, ticker_weights, fund_weights, positions, kappa, market
     legs = {key: a for key, a in legs.items() if np.any(a > 1e-12)}
     out = target[["date", "end", "sample", "loss", "var", "es", "hit"]].rename(
         columns={s: s+"_old" for s in ("var", "es", "hit")})
+    if allocation is not None:
+        stats = allocation_forecasts(t, r, sf, *allocation, target, tickers, x, legs)
+        out["var_old"], out["es_old"] = stats.T
+        out["hit_old"] = out.loss > out.var_old
     volatility = scenarios.trailing_market_volatility(r.loc[dm.daily_panel.index, dm.stochastic])
     elevated = bool(np.isfinite(volatility[-1]) and volatility[-1] >= np.nanquantile(volatility, .80))
     out["high_volatility"] = elevated
@@ -124,15 +152,25 @@ def compare(t, forecasts, ticker_weights, fund_weights, positions, kappa, market
     return out.reset_index()
 
 
+def kupiec_pass_percent(part: pd.DataFrame, method: str, alpha: float, level: float = 0.05) -> float:
+    """Odsetek szeregów, dla których test Kupca nie odrzuca poprawnej częstości przekroczeń VaR."""
+    p_values = [kupiec(g[f"hit_{method}"].to_numpy(dtype=bool), 1 - alpha)["p_uc"] for _, g in part.groupby(KEYS)]
+    return 100 * float(np.mean(np.array(p_values) > level))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-id", default="7d0ff370e76f")
+    parser.add_argument("--run-id", default="dd3f6223383c")
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--decisions", type=Path)
     parser.add_argument("--fx", type=Path)
     parser.add_argument("--sample", choices=["all", "calibration", "holdout"], default="all")
     parser.add_argument("--dates", nargs="+", type=pd.Timestamp)
     parser.add_argument("--scenarios", type=int, default=10000)
+    parser.add_argument("--stored-old", action="store_true",
+                        help="metoda 'old' z archiwum (przebiegi sprzed risk_forecast) zamiast ponownej symulacji")
+    parser.add_argument("--checkpoint", type=Path, help="katalog na wyniki dat; ponowne uruchomienie je wczytuje")
+    parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--output", type=Path, default=Path("risk-replay"))
     args = parser.parse_args()
     if args.scenarios < 40:
@@ -141,6 +179,7 @@ def main():
     archive = args.archive or ROOT / "artifacts" / "backtest" / args.run_id
     saved = json.loads((archive / "config.json").read_text(encoding="utf-8"))
     cfg, bcfg, subfunds = saved["models"], saved["backtest"], saved["subfunds"]
+    allocation = None if args.stored_old else (copy.deepcopy(cfg), copy.deepcopy(bcfg))
     overlay = dict(bcfg["options_overlay"])
     bcfg["options_overlay"]["enabled"] = False
     cfg["dependence"]["aggregation"]["days"] = 1
@@ -181,17 +220,36 @@ def main():
     by_ticker = dict(tuple(tickers.groupby("date")))
     by_fund = dict(tuple(fund.groupby("date")))
 
-    rows = []
-    for i, (t, g) in enumerate(forecasts.groupby("date"), 1):
-        rows.append(compare(t, g, by_ticker[t], by_fund[t], positions.get(t, {}),
-                            options["kappa"], market, local, cfg, bcfg))
-        print(f"{i}/{len(selected)} {t.date()}", flush=True)
+    tasks = {t: (t, g, by_ticker[t], by_fund[t], positions.get(t, {}),
+                 options["kappa"], market, local, cfg, bcfg, allocation) for t, g in forecasts.groupby("date")}
+    done = {}
+    if args.checkpoint:
+        args.checkpoint.mkdir(parents=True, exist_ok=True)
+        done = {t: pd.read_parquet(path) for t in tasks
+                if (path := args.checkpoint / f"{t.date()}.parquet").exists()}
+        tasks = {t: task for t, task in tasks.items() if t not in done}
+
+    def save(t, result):
+        done[t] = result
+        if args.checkpoint:
+            write_parquet(result, args.checkpoint / f"{t.date()}.parquet")
+        print(f"{len(done)}/{len(selected)} {t.date()}", flush=True)
+
+    if args.jobs <= 1:
+        for t, task in tasks.items():
+            save(t, compare(*task))
+    else:
+        with ProcessPoolExecutor(max_workers=args.jobs, mp_context=mp.get_context("spawn")) as executor:
+            futures = {executor.submit(compare, *task): t for t, task in tasks.items()}
+            for future in as_completed(futures):
+                save(futures[future], future.result())
+    rows = [done[t] for t in sorted(done)]
 
     out = pd.concat(rows, ignore_index=True)
     alpha = float(cfg["rebalance"]["es_alpha"])
     summary_rows = []
     for sample, g in out.groupby("sample"):
-        groups = {"all": g, "options": g[g.strategy.str.endswith("_ov")],
+        groups = {"all": g, "models": g[g.model != "-"], "options": g[g.strategy.str.endswith("_ov")],
                   "min_es_ov": g[g.strategy == "min_es_ov"]}
         for group, part in groups.items():
             if part.empty:
@@ -210,6 +268,7 @@ def main():
                     "months": part.date.nunique(), "forecasts": len(part),
                     "hits": int(flag.sum()), "expected_hits": len(part) * (1 - alpha),
                     "rate_percent": 100 * flag.mean(),
+                    "kupiec_pass_percent": kupiec_pass_percent(part, method, alpha),
                     "mean_quantile_score": quantile_score.mean(),
                     "mean_fz0_positive_es": fz0.mean(),
                     "fz0_forecasts": len(shared),
