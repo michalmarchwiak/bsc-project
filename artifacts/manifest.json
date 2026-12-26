@@ -105,7 +105,7 @@
     }
   },
   "market/vol_indices": {
-    "updated_utc": "2026-12-25T02:44:59+00:00",
+    "updated_utc": "2026-12-26T02:36:15+00:00",
     "versions": {
       "python": "3.12.16",
       "numpy": "2.5.5",
@@ -214,7 +214,7 @@
     }
   },
   "market/underlyings": {
-    "updated_utc": "2026-12-25T02:45:01+00:00",
+    "updated_utc": "2026-12-26T02:36:18+00:00",
     "versions": {
       "python": "3.12.16",
       "numpy": "2.5.5",
@@ -225,7 +225,7 @@
       "requests": "2.34.2"
     },
     "path": "market/underlyings.parquet",
-    "sha256": "4f7d7a51aa26d653e440da1653ba439a4af89c4ac56e16321d5cb9a85f7735d8",
+    "sha256": "90edaf7d02dc6480538bf9323faa1e0aaf6555e18ca5f017882e842d368a44f0",
     "n_rows": 5530,
     "params": {
       "validation": {
@@ -303,7 +303,7 @@
     }
   },
   "raw/options_snapshots/SPY/latest": {
-    "updated_utc": "2026-12-25T02:45:44+00:00",
+    "updated_utc": "2026-12-26T02:37:00+00:00",
     "versions": {
       "python": "3.12.16",
       "numpy": "2.5.5",
@@ -313,8 +313,8 @@
       "yfinance": "1.9.0",
       "requests": "2.34.2"
     },
-    "path": "raw/options_snapshots/date=2026-12-24/SPY.parquet",
-    "sha256": "44114dc98df1f5188f18368d5d90c2962973536d1da2250f2b8e2f4e32cee002",
+    "path": "raw/options_snapshots/date=2026-12-25/SPY.parquet",
+    "sha256": "e0724aedb7d3a65614649875619dcfb95f42f4331f6b0eb9227a576c20c2a2af",
     "n_rows": 8853,
     "params": {
       "source": "yfinance",
