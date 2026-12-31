@@ -105,7 +105,7 @@
     }
   },
   "market/vol_indices": {
-    "updated_utc": "2026-12-30T02:58:32+00:00",
+    "updated_utc": "2026-12-31T02:59:56+00:00",
     "versions": {
       "python": "3.12.16",
       "numpy": "2.6.0",
@@ -116,105 +116,105 @@
       "requests": "2.34.2"
     },
     "path": "market/vol_indices.parquet",
-    "sha256": "dc4ab63ccdf825124e4ce7223bb0537983a0f6a6ff47eb2e5074a921045f23c2",
-    "n_rows": 5568,
+    "sha256": "07ed3c0834ffd961834bb05b3dffb304af8a5be25d4501d62068a93b1ccf1eeb",
+    "n_rows": 5569,
     "params": {
       "validation": {
         "VIX9D": {
           "source": "cboe",
-          "n_obs": 4020,
+          "n_obs": 4021,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2011-01-04",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "VIX": {
           "source": "cboe",
-          "n_obs": 5566,
+          "n_obs": 5567,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "VIX3M": {
           "source": "cboe",
-          "n_obs": 4346,
+          "n_obs": 4347,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2009-09-18",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "VIX6M": {
           "source": "cboe",
-          "n_obs": 4778,
+          "n_obs": 4779,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2008-01-02",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "VIX1Y": {
           "source": "cboe",
-          "n_obs": 5023,
+          "n_obs": 5024,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2007-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "VVIX": {
           "source": "cboe",
-          "n_obs": 5177,
+          "n_obs": 5178,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2006-03-06",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 15
         },
         "SKEW": {
           "source": "cboe",
-          "n_obs": 5527,
+          "n_obs": 5528,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "OVX": {
           "source": "cboe",
-          "n_obs": 4344,
+          "n_obs": 4345,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2009-09-18",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "GVZ": {
           "source": "cboe",
-          "n_obs": 4344,
+          "n_obs": 4345,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2009-09-18",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         }
       }
     }
   },
   "market/underlyings": {
-    "updated_utc": "2026-12-30T02:58:35+00:00",
+    "updated_utc": "2026-12-31T03:00:00+00:00",
     "versions": {
       "python": "3.12.16",
       "numpy": "2.6.0",
@@ -225,38 +225,38 @@
       "requests": "2.34.2"
     },
     "path": "market/underlyings.parquet",
-    "sha256": "c2d0cde086317bb36e52294a2e19f694e9192f398f5e55fb964dae9e1bce61ae",
-    "n_rows": 5532,
+    "sha256": "0f999b53fbd6d1db971b0e6a26fd7c568f136877e2a5e8104adca17d88d82913",
+    "n_rows": 5533,
     "params": {
       "validation": {
         "SPY": {
           "source": "yahoo",
-          "n_obs": 5532,
+          "n_obs": 5533,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "SPX": {
           "source": "yahoo",
-          "n_obs": 5532,
+          "n_obs": 5533,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "SPXTR": {
           "source": "yahoo",
-          "n_obs": 5532,
+          "n_obs": 5533,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "WIG20": {
@@ -265,45 +265,45 @@
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
-          "first_date": "2026-12-29",
-          "last_date": "2026-12-29",
+          "first_date": "2026-12-30",
+          "last_date": "2026-12-30",
           "max_gap_bdays": null
         },
         "GLD": {
           "source": "yahoo",
-          "n_obs": 5532,
+          "n_obs": 5533,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "USO": {
           "source": "yahoo",
-          "n_obs": 5213,
+          "n_obs": 5214,
           "n_duplicates": 0,
           "n_nonpositive": 0,
           "n_missing": 0,
           "first_date": "2006-04-10",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 3
         },
         "IRX": {
           "source": "yahoo",
-          "n_obs": 5520,
+          "n_obs": 5521,
           "n_duplicates": 0,
           "n_nonpositive": 7,
           "n_missing": 0,
           "first_date": "2005-01-03",
-          "last_date": "2026-12-29",
+          "last_date": "2026-12-30",
           "max_gap_bdays": 8
         }
       }
     }
   },
   "raw/options_snapshots/SPY/latest": {
-    "updated_utc": "2026-12-30T02:59:23+00:00",
+    "updated_utc": "2026-12-31T03:00:47+00:00",
     "versions": {
       "python": "3.12.16",
       "numpy": "2.6.0",
@@ -313,9 +313,9 @@
       "yfinance": "1.9.0",
       "requests": "2.34.2"
     },
-    "path": "raw/options_snapshots/date=2026-12-29/SPY.parquet",
-    "sha256": "d997437d5a39b9b07ec5f5259a74c9e824bbe41e923a4ad5843c7d5678a94dbb",
-    "n_rows": 9416,
+    "path": "raw/options_snapshots/date=2026-12-30/SPY.parquet",
+    "sha256": "3d0d28d98991ae69aff72197d4f4d6cd1fa883c679f2150d8a1ba1f0f6634976",
+    "n_rows": 9150,
     "params": {
       "source": "yfinance",
       "note": "dane nieoficjalne, użytek osobisty"
